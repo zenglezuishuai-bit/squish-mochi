@@ -8612,7 +8612,7 @@ const stage=document.getElementById('squish'),tip=document.getElementById('messa
 const surface=(w,h=w)=>{const a=document.createElement('canvas');a.width=Math.round(w);a.height=Math.round(h);return a}
 let audio,bus,frame=null,lastTime=0,room,saved=false,prev=''
 try{saved=localStorage.getItem('squish.collection.quiet')==='1'}catch(e){console.warn(e.message)}
-const samples={},gates={},missed={},decoding=new Set()
+const samples={},gates={},decoding=new Set()
 // Keep a little room ahead of each real attack. Different browsers include
 // different amounts of MP3 padding, so detect it in the decoded PCM.
 const attacks={
@@ -8647,7 +8647,7 @@ function prepareClip(ctx,id,clip){
 function decode(ctx,id){
  if(!ctx||!id||!media[id]||samples[id]||decoding.has(id))return
  decoding.add(id)
- const fail=()=>{decoding.delete(id);delete missed[id]}
+ const fail=()=>{decoding.delete(id)}
  try{
   const encoded=media[id].split(',')[1]
   let bytes
@@ -8659,8 +8659,7 @@ function decode(ctx,id){
   const task=ctx.decodeAudioData(bytes.buffer,b=>{
    decoding.delete(id)
    try{samples[id]=prepareClip(ctx,id,b)}catch{samples[id]=b}
-   const request=missed[id];delete missed[id]
-   if(request&&performance.now()-request.time<46&&!document.hidden)sound(id,...request.args)
+   if(pendingCue?.id===id)flushCue()
   },fail)
   if(task&&task.catch)task.catch(fail)
  }catch{fail()}
@@ -8677,31 +8676,37 @@ function preloadSound(){
   for(let id in media)if(id.endsWith('.mp3'))decode(ctx,id)
  }catch{}
 }
-preloadSound()
+const inWeChat=/MicroMessenger/i.test(navigator.userAgent)
+let pendingCue=null,player=null,pressed=false
 function prepareOutput(){
- if(!audio){
-  const AC=window.AudioContext||window.webkitAudioContext
-  if(!AC)return
-  try{audio=new AC({latencyHint:'interactive'})}catch{
-   try{audio=new AC()}catch{return}
-  }
-  bus=audio.createGain();bus.gain.value=saved?0:.72;bus.connect(audio.destination)
+ if(audio&&audio.state!=='closed')return
+ audio=bus=null
+ const AC=window.AudioContext||window.webkitAudioContext
+ if(!AC)return
+ let ctx
+ try{ctx=new AC({latencyHint:'interactive'})}catch{
+  try{ctx=new AC()}catch{return}
  }
+ audio=ctx;bus=ctx.createGain();bus.gain.value=saved?0:.72;bus.connect(ctx.destination)
+ for(const id in gates)delete gates[id]
+ ctx.onstatechange=()=>{if(ctx===audio&&ctx.state==='running')flushCue()}
 }
-if(!saved){
+// Keep decode off the critical path. In WeChat, create the output in the
+// gesture itself, unless the embedded browser has already prepared it.
+if(!saved&&(!inWeChat||window.WeixinJSBridge)){
  prepareOutput()
- if(audio?.state==='running')audio.suspend().catch(()=>{})
+ if(!inWeChat&&audio?.state==='running')audio.suspend().catch(()=>{})
 }
 function wake(){
+ if(saved||document.hidden)return
  prepareOutput()
- if(audio&&(audio.state==='suspended'||audio.state==='interrupted'))audio.resume().catch(()=>{})
+ if(!audio)return
+ if(audio.state==='running'){flushCue();return}
+ // A pending resume() from pointerdown must never suppress a second call
+ // inside the trusted pointerup / touchend event.
+ try{audio.resume().then(flushCue,()=>{})}catch{}
 }
-function sound(id,volume=.5,rate=1,gate=.062){
- if(!id||!audio||saved||document.hidden)return
- if(!samples[id]){
-  missed[id]={time:performance.now(),args:[volume,rate,gate]}
-  decode(audio,id);return
- }
+function emitClip({id,volume,rate,gate}){
  const t=audio.currentTime
  if(t-(gates[id]??-2)<gate)return
  gates[id]=t
@@ -8709,11 +8714,77 @@ function sound(id,volume=.5,rate=1,gate=.062){
  part.buffer=samples[id];part.playbackRate.value=rate*(.962+Math.random()*.076);vol.gain.value=volume
  part.connect(vol);vol.connect(bus);part.start()
 }
+function flushCue(){
+ const c=pendingCue
+ if(!c||saved||document.hidden||audio?.state!=='running'||!samples[c.id])return
+ pendingCue=null
+ if(pressed||performance.now()-c.time<260)emitClip(c)
+}
+function sound(id,volume=.5,rate=1,gate=.062){
+ if(!id||saved||document.hidden)return
+ const c={id,volume,rate,gate,time:performance.now()}
+ if(audio?.state==='running'&&samples[id]){
+  pendingCue=null
+  emitClip(c)
+  return
+ }
+ // Retain one contact sound, preferring the crack over the quieter plastic.
+ // A long squeeze must not queue a burst of old sounds when audio resumes.
+ if(!pendingCue||c.time-pendingCue.time>90||volume>=pendingCue.volume)pendingCue=c
+ if(!samples[id])decode(audio,id)
+}
+function discardCue(){
+ pendingCue=null;pressed=false
+ if(player){player.pause();player=null}
+}
+// Use an actual recording through the media player if the embedded Web Audio
+// context is still unavailable at release. Only one path owns this cue.
+function releaseAudio(){
+ if(saved||document.hidden)return
+ wake()
+ const cue=pendingCue
+ if(!cue||!media[cue.id]||(!pressed&&performance.now()-cue.time>260))return
+ // Ordinary quick taps can end while a normal resume is still completing.
+ // Keep WeChat's media fallback synchronous with the touch gesture.
+ if(!inWeChat&&audio?.state==='suspended'&&samples[cue.id]){
+  if(!cue.waiting){
+   cue.waiting=true
+   setTimeout(()=>{if(pendingCue===cue&&!document.hidden&&!saved)playMedia(cue)},70)
+  }
+  return
+ }
+ playMedia(cue)
+}
+function playMedia(cue){
+ pendingCue=null
+ if(player)player.pause()
+ player=null
+ let el=null
+ const failed=()=>{
+  if(player!==el)return
+  player=null
+  if(!saved&&!document.hidden&&!pendingCue&&performance.now()-cue.time<260){
+   cue.waiting=false;pendingCue=cue;flushCue()
+  }
+ }
+ try{
+  el=player=new Audio(media[cue.id])
+  el.setAttribute('playsinline','')
+  el.volume=cue.volume*.72;el.playbackRate=cue.rate
+  el.onended=()=>{if(player===el)player=null}
+  el.onerror=failed
+  const job=el.play()
+  if(job)job.catch(failed)
+ }catch{failed()}
+}
 function mute(q){
  saved=q
+ if(q)discardCue()
+ else wake()
  if(bus)bus.gain.value=saved?0:.72
  try{localStorage.setItem('squish.collection.quiet',saved?'1':'0')}catch(e){console.warn(e.message)}
 }
+preloadSound()
 function regions(list,hint){
  let sign=JSON.stringify(list)
  if(prev!==sign){
@@ -8722,7 +8793,7 @@ function regions(list,hint){
    let b=document.createElement('button')
    b.textContent=item.label;b.dataset.key=item.id
    b.style.cssText='position:absolute;left:'+(item.x-item.w/2)+'px;top:'+(item.y-item.h/2)+'px;width:'+item.w+'px;height:'+item.h+'px'
-   b.onclick=()=>{wake();room.perform(item.id);start()}
+   b.onclick=()=>{wake();room.perform(item.id);if(pendingCue)releaseAudio();start()}
    keys.appendChild(b)
   }
  }
@@ -8747,17 +8818,40 @@ function size(){
 function clear(){if(room){room.stop();start()}}
 function tap(phase,e){
  if(!room)return
- if(phase==='down'){if(e.button!==0)return;stage.setPointerCapture(e.pointerId);wake()}
+ if(phase==='down'){
+  if(e.button!==0)return
+  if(e.isPrimary){pressed=true;pendingCue=null}
+  wake();stage.setPointerCapture(e.pointerId)
+ }else if(phase==='up')wake()
+ else if(phase==='cancel'&&e.isPrimary&&pressed)discardCue()
  let r=stage.getBoundingClientRect()
  room.pointer(phase,e.pointerId,e.clientX-r.left,e.clientY-r.top)
+ if(phase==='up'&&e.isPrimary){
+  if(pendingCue)pendingCue.time=performance.now()
+  pressed=false
+  if(e.pointerType!=='touch'||!('ontouchend' in window))releaseAudio()
+ }
  start()
 }
 for(let kind of ['down','move','up','cancel'])stage.addEventListener('pointer'+kind,e=>tap(kind,e))
+// Touch activation may arrive after pointerup in embedded browsers.
+stage.addEventListener('touchstart',wake,{passive:true})
+stage.addEventListener('touchend',releaseAudio,{passive:true})
+stage.addEventListener('click',()=>{if(pendingCue)releaseAudio()})
+document.addEventListener('WeixinJSBridgeReady',()=>{
+ if(pendingCue)wake()
+ else if(!saved&&!document.hidden)prepareOutput()
+},{once:true})
 stage.onlostpointercapture=e=>tap('cancel',e)
 stage.oncontextmenu=e=>e.preventDefault()
 window.addEventListener('resize',size)
 window.addEventListener('blur',clear)
-document.addEventListener('visibilitychange',()=>{clear();if(document.hidden&&audio)audio.suspend().catch(console.warn)})
+function pauseSound(){
+ discardCue()
+ if(audio?.state==='running')audio.suspend().catch(()=>{})
+}
+document.addEventListener('visibilitychange',()=>{clear();if(document.hidden)pauseSound()})
+window.addEventListener('pagehide',pauseSound)
 let cursor=null
 window.addEventListener('keydown',e=>{
  if(!room||e.metaKey||e.ctrlKey||e.altKey)return
