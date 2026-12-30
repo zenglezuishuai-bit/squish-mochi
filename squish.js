@@ -9483,7 +9483,7 @@ function shade(g,x,y,a,b,v){
 let hint=''
 
 ;
-const crab=false,src={"shape":"precision highp float;\nprecision highp sampler2D;\nuniform sampler2D field,front;\nuniform vec2 view;\nuniform float scale,turn;\nuniform vec4 tips[5];\nmat2 rotate(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}\nfloat sat(float x){return clamp(x,0.,1.);}\nfloat sq(float x){return x*x;}\nfloat lineAt(float x){\n float q=(x+160.)/320.;\n return .25*texture(front,vec2(q-.008,.5)).r+.5*texture(front,vec2(q,.5)).r+.25*texture(front,vec2(q+.008,.5)).r;\n}\nvec2 uvAt(vec2 p){return p/vec2(320.,360.)+.5;}\n// Compact cubic B-spline reconstruction of the simulated water depth.\nfloat depth(vec2 p){\n vec2 sz=vec2(80.,90.),s=p*.25+sz*.5-.5,f=fract(s),a=1.-f;\n vec2 w0=a*a*a/6.,w1=(4.-6.*f*f+3.*f*f*f)/6.;\n vec2 w3=f*f*f/6.,w2=1.-w0-w1-w3;\n vec2 h=w2+w3;\n vec2 lo=(floor(s)-.5+w1/(w0+w1))/sz,hi=(floor(s)+1.5+w3/h)/sz;\n return mix(mix(texture(field,lo).r,texture(field,vec2(hi.x,lo.y)).r,h.x),\n            mix(texture(field,vec2(lo.x,hi.y)).r,texture(field,hi).r,h.x),h.y);\n}\n\nfloat wall(vec2 p){\n float x=abs(p.x)+4.2*sq(p.y/181.)+1.05*sin(.073*p.y+.25)+.65*cos(.109*p.x-.19*p.y);\n float y=p.y+1.6*sin(.053*p.x+.2)+.49*sin(.16*p.x);\n vec2 q=vec2(x-163.,y-178.)+vec2(14.);\n return 14.-(length(max(q,vec2(0.)))+min(max(q.x,q.y),0.));\n}\nfloat inner(vec2 p){return min(wall(p),p.y-lineAt(p.x));}\nfloat surfaceZ(vec2 x){\n float w=wall(x);\n float d=x.y-lineAt(x.x);\n float edge=sqrt(max(0.,1.-sq(1.-sat(w/38.))));\n float liquid=13.+10.*smoothstep(-14.,121.,d);\n vec4 column=texture(front,vec2(uvAt(x).x,.5));\n float curl=clamp(column.g-column.r,-19.,19.);\n float bump=sin(.093*x.x+.221*curl+.046*x.y)*.51+sin(.043*x.x-.11*x.y+.27*curl)*.49;\n liquid+=clamp(.185*curl+10.*abs(column.b),-3.,5.)*exp(-abs(d)*.014)*(1.+.39*bump);\n float rim=smoothstep(-5.,10.,d);\n float z=liquid*rim*edge;\n float f=depth(x);\n return max(.01,z+f*(.72+.18*rim)*smoothstep(-4.,19.,d));\n}\nvec3 profile(vec2 x){\n // Differentiate a smoothed optical surface, not a screen-space normal map.\n vec2 ex=vec2(1.85,0.);\n vec2 slope=vec2(surfaceZ(x+ex)-surfaceZ(x-ex),surfaceZ(x+ex.yx)-surfaceZ(x-ex.yx))/3.7;\n return vec3(slope,surfaceZ(x));\n}\nvec2 ray(vec3 n,vec3 fromAir,float distance){\n vec3 v=refract(normalize(fromAir),n,.7502);\n return distance*(v.xy/max(.29,-v.z)-fromAir.xy/max(.3,-fromAir.z));\n}\n","lens":"// Map a grid of incident rays to the wood. The area of every projected\n// triangle determines the amount of light reaching that part of the table.\nlayout(location=0) in vec2 xyz;\nout vec2 source;\nvoid main(){\n vec3 s=profile(xyz);\n vec3 n=normalize(vec3(-s.xy,1.));\n vec2 target=xyz+ray(n,vec3(.39,.46,-1.),s.z);\n source=xyz;\n gl_Position=vec4(target/vec2(190.,208.),0.,1.);\n}\n","light":"precision highp float;\nin vec2 source;\nout vec4 result;\nvoid main(){\n vec2 x=dFdx(source),y=dFdy(source);\n float flux=abs(x.x*y.y-x.y*y.x)*4.;\n result=vec4(vec3(min(flux,6.)*.14),1.);\n}\n","shade":"uniform sampler2D wood,plastic,lightmap,contents,nectar;\nuniform float tint,charged;\nuniform vec2 centre;\nuniform float grainSize;\nout vec4 result;\nvec3 table(vec2 p){\n vec2 t=p/grainSize+.5;\n return texture(wood,t).rgb*vec3(1.04,1.022,.975)+vec3(.019,.021,.025);\n}\nfloat box(vec2 x,vec2 size,float radius){\n vec2 q=abs(x)-size+radius;\n return length(max(q,0.))+min(max(q.x,q.y),0.)-radius;\n}\nfloat caustic(vec2 t){\n vec2 uv=t/vec2(380.,416.)+.5;\n float s=textureLod(lightmap,uv,.8).r*.5+textureLod(lightmap,uv,1.98).r*.35+textureLod(lightmap,uv,3.15).r*.15;\n return (s-.14118)/.14;\n}\nfloat pane(vec2 p,vec2 size,float softness){\n return 1.-smoothstep(-softness,softness,box(p,size,.016));\n}\nfloat gleam(vec2 q){\n // Broad skylight and the thin edge of the same window reflected in the pouch.\n vec2 p=rotate(.15)*(q+vec2(.285,.285));\n float a=pane(p,vec2(.31,.102),.043)*.365;\n a+=pane(p+vec2(0.,.115),vec2(.308,.010),.02)*.42;\n a+=pane(p-vec2(.04,.075),vec2(.264,.009),.009)*.19;\n a*=.23+.77*smoothstep(.002,.032,abs(p.x+.078));\n vec2 l=rotate(-.26)*(q-vec2(.495,-.055));\n a+=pane(l,vec2(.031,.284),.031)*.54;\n a+=pane(l-vec2(.056,0.),vec2(.009,.206),.012)*.41;\n vec2 h=rotate(.07)*(q-vec2(-.17,.39));\n a+=pane(h,vec2(.242,.019),.026)*.37;\n a+=.063*exp(-5.*dot(p,p));\n return a;\n}\n// Visible thickness of the free surface between the two plastic sheets.\n// The far contact line lags the near one when the wave runs up the wall.\nvec3 face(vec3 c,vec2 p,vec2 screen,vec4 line,float d,float edge,float slope){\n float x=p.x,lag=clamp(line.g-line.r,-21.,21.);\n float chop=min(1.,abs(line.b)*3.+abs(lag)*.037);\n float wav=.54*sin(.175*x+.29*lag)+.33*sin(.069*x-.12*lag)+.17*cos(.40*x);\n float width=max(1.8,(7.7+1.8*wav-.52*lag+1.2*chop)*sqrt(smoothstep(0.,21.,edge)));\n float back=d+width;\n float l=smoothstep(-.72,.69,back)*(1.-smoothstep(-.42,1.39,d))*smoothstep(0.,3.,edge);\n float q=sat(-d/width);\n vec2 n=normalize(vec2(-slope,1.));\n vec2 r=rotate(turn)*n;\n vec3 timber=table(screen+scale*r*(14.+61.*q+18.*wav-4.*lag));\n float side=sin(.061*x+.38*lag+1.65*wav+2.2*slope);\n float reflectivity=smoothstep(.41,.85,side);\n vec3 band=mix(timber*vec3(.93,.975,1.),vec3(.88,.938,.953),.05+.62*reflectivity*smoothstep(.25,.72,q));\n band*=1.-(.35+.23*side)*exp(-6.*q)-.13*exp(-23.*(1.-q));\n band+=vec3(.21,.21,.22)*exp(-43.*sq(q-.75))*(.4+.6*side);\n c=mix(c,band,l);\n float f=smoothstep(0.,4.,edge);\n c*=1.-f*(.22*exp(-1.64*sq(back+.12))+(.38+.17*wav)*exp(-1.31*sq(d+.05)));\n c+=f*vec3(.32,.36,.37)*(exp(-1.72*sq(back+1.02))*(.34+.32*side)+exp(-1.13*sq(d-1.36))*(.64-.29*side));\n c+=f*vec3(.13,.162,.17)*exp(-.9*sq(d+1.57+.39*wav))*(.42+.38*side);\n c*=1.-f*.11*exp(-.12*sq(d-5.6+2.1*wav));\n return c;\n}\n// A patch of water left on the air side of the transparent film. Its\n// footprint is anchored to the sheet while the free surface moves past it.\nvec3 dropLayer(vec3 c,vec2 p,float cell,float amount,float size){\n vec2 id=floor(p/cell);\n vec3 h=fract(id.xyx*vec3(.1031,.103,.0973));\n h+=dot(h,h.yzx+33.33);\n h=fract((h.xxy+h.yzz)*h.zyx);\n if(h.z>amount)return c;\n vec2 z=(fract(p/cell)-.5-.55*(h.xy-.5))*cell;\n float rad=(.48+size*sq(h.z/max(amount,.04)));\n z.y*=.91;\n z.x+=.104*z.y*sin(z.y*.4+6.*h.x);\n float dist=length(z);\n if(dist>rad*1.98+1.)return c;\n vec2 q=z/rad;\n float k=length(q);\n vec2 sun=rotate(-turn)*vec2(.52,.76);\n float day=dot(normalize(q+vec2(.001)),sun);\n float rim=exp(-1.5*sq((k-.87)*rad));\n float shine=exp(-14.*dot(q+.5*sun,q+.5*sun));\n float light=exp(-8.*dot(q-.58*sun,q-.58*sun));\n float shadow=exp(-4.*sq(length(q-.44*sun)-.8));\n c*=1.-.114*shadow-.26*rim-.16*exp(-2.*k*k);\n c+=vec3(.64,.66,.7)*shine+vec3(.29,.31,.34)*light+vec3(.12)*rim*max(0.,day);\n return c;\n}\n\nuniform sampler2D crown;\nuniform float swelling,shift;\nvec4 skinAt(vec2 p){\n return texture(crown,(p*.2+vec2(34.5,40.5))/vec2(69.,81.));\n}\n// The normal and the position are taken from the same surface. Keep\n// wood at its table coordinates as the crown rises away from it.\nvec2 materialCoord(vec2 v){\n if(swelling<.0002)return v;\n vec2 p=v;\n for(int k=0;k<4;k++){\n  vec2 b=max(vec2(0.),1.-vec2(sq(p.x/170.),sq(p.y/200.)));\n  float z=skinAt(p).r;\n  float pull=.044*shift*p.x/170.;\n  vec2 r=p*(1.-swelling*(vec2(.037,.022)+(vec2(.085,.075)+pull)*b.yx)+z*vec2(.00058,.00032));\n  r.y-=.191*z+(7.+105.*pull)*swelling;\n  p+=v-r;\n }\n return p;\n}\nvec3 reflection(vec3 color,vec2 p,vec4 sheet,vec2 crinkle,float coverage){\n float v=swelling;\n float fade=smoothstep(0.,.046,v)*smoothstep(.2,7.,sheet.x);\n if(fade<.0001)return color;\n vec2 q=p/vec2(163.,181.);\n float edge=max(abs(q.x),abs(q.y));\n float rim=smoothstep(.45,1.,edge);\n vec2 curve=rotate(turn)*(sheet.yz+crinkle*(.32+.68*rim)+.012*vec2(sin(.084*p.y+.014*p.x),sin(.075*p.x-.024*p.y)));\n vec3 n=normalize(vec3(-curve,1.));\n float grazing=pow(1.-n.z,1.32);\n vec2 r=n.xy+rotate(turn)*.068*q;\n float shininess=smoothstep(0.,.33,v);\n // Soft daylight on a slightly crinkled transparent film.\n vec2 sky=rotate(-.27)*(r-vec2(-.255,-.318));\n float soft=pane(sky,vec2(.31,.108),.07)*.32;\n float strip=.54*pane(sky+vec2(.018,.11),vec2(.25,.013),.015);\n float second=.26*pane(sky-vec2(.018,.07),vec2(.284,.019),.026);\n float paneBreak=.18+.82*smoothstep(.009,.025,abs(sky.x-.077));\n float spec=(soft+strip+second)*paneBreak;\n float shoulder=clamp(1.-.84*sheet.w,0.,1.);\n vec2 lip=rotate(.06)*(r-vec2(.055,-.583));\n spec+=.34*pane(lip,vec2(.323,.021),.031)*(.65+.35*cos(9.*r.x));\n spec+=.23*pane(lip+vec2(.05,.045),vec2(.217,.009),.016);\n spec+=.21*exp(-30.*sq(r.x+.563)-8.*sq(r.y+.086));\n vec2 other=rotate(.17)*(r-vec2(.542,-.109));\n spec+=pane(other,vec2(.036,.304),.036)*.48+pane(other-vec2(.072,.002),vec2(.013,.28),.014)*.54;\n vec2 floorLight=rotate(-.087)*(r-vec2(-.188,.557));\n spec+=.35*pane(floorLight,vec2(.43,.023),.026);\n float beam=exp(-5.8*dot(sky,sky));\n float fresnel=grazing*(.33+.54*smoothstep(.34,.64,-r.x+.44*r.y));\n float strength=(.28+.72*shininess)*(.67+.33*smoothstep(.05,.95,v));\n float top=clamp(.43+.57*dot(n,vec3(-.45,-.54,.68)),0.,1.);\n color*=1.-fade*(.55*grazing+.084*(1.-top)+.126*rim*strength+.127*sheet.w);\n color=mix(color,vec3(1.06,1.079,1.102),fade*sat(fresnel+strength*(shoulder*spec+.108*beam)));\n return color;\n}\n\n// Use the local concentration gradient to refract what's behind the juice.\nvec4 extractAt(vec2 p){\n if(charged<.5)return vec4(0);\n vec2 v=vec2(1./352.,1./384.);\n vec2 uv=p*v+.5;\n vec2 sampleMix=texture(nectar,uv).rg;\n float rho=sampleMix.r;\n if(rho<.005)return vec4(0);\n float x=texture(nectar,uv+vec2(v.x,0)).r-texture(nectar,uv-vec2(v.x,0)).r;\n float y=texture(nectar,uv+vec2(0,v.y)).r-texture(nectar,uv-vec2(0,v.y)).r;\n return vec4(x,y,rho,sampleMix.y);\n}\nvec3 pulpLight(vec3 wet,vec4 j,vec2 p,vec4 layer){\n float d=j.z;\n if(d<.005)return wet;\n float heart=smoothstep(.229,.438,d);\n float lip=smoothstep(.198,.277,d)*(1.-smoothstep(.29,.575,d));\n float grade=length(j.xy);\n vec3 n=normalize(vec3(-j.xy*(2.1+lip*5.75),1.));\n float lit=dot(n.xy,vec2(-.67,-.74));\n float rim=smoothstep(.055,.26,grade);\n float glint=smoothstep(.055,.165,d);\n float thick=smoothstep(.32,.89,d);\n vec3 nectarColor=mix(vec3(.59,.671,.165),vec3(.92,.882,.47),thick);\n float speck=sin(p.x*1.8+j.x*3.)*sin(p.y*1.1+j.y*9.);\n nectarColor+=lit*.094+speck*.017;\n float spark=smoothstep(.82,.995,max(layer.r,layer.b));\n vec3 film=mix(wet,nectarColor,mix(.5*d,.14*glint+.595*heart,j.w)*(1.-.67*spark));\n film*=1.-j.w*lip*(.095+.095*rim);\n film+=j.w*vec3(.115,.103,.019)*smoothstep(.32,.4,d)*(1.-smoothstep(.4,.55,d));\n float gloss=gleam(n.xy+.062*vec2(sin(.082*p.y),cos(.059*p.x)));\n float streak=smoothstep(.59,.865,lit)*(1.-smoothstep(.87,.96,lit));\n float sheen=j.w*(gloss*1.72+.19*streak)*smoothstep(.011,.101,grade)*(.71*heart+.92*lip);\n film+=j.w*vec3(.11,.1,.034)*glint*rim*max(0.,-lit);\n return mix(film,vec3(1.05,1.08,.99),sat(sheen));\n}\n\nvoid main(){\n vec2 screen=vec2(gl_FragCoord.x,view.y-gl_FragCoord.y)-centre;\n vec2 basePos=rotate(-turn)*screen/scale;\n vec2 pos=materialCoord(basePos);\n vec4 sheet=skinAt(pos);\n vec3 color=table(screen);\n if(abs(basePos.x)>232.||abs(basePos.y)>264.){result=vec4(color,1.);return;}\n vec4 mat=texture(field,uvAt(pos));\n vec2 filmMotion=mat.gb;\n vec2 edge=vec2(1.-sq(pos.y/201.),1.-sq(pos.x/169.));\n vec2 bow=(pos/vec2(169.,200.))*vec2(-3.2,-6.35)*edge;\n float outer=box(pos-bow-filmMotion*.14,vec2(169.,199.5),3.1);\n vec2 shadowShift=rotate(-turn)*vec2(10.,18.)*swelling;\n float projection=box(basePos-shadowShift-vec2(5.,8.),vec2(155.,183.)-swelling*vec2(5.,10.),19.);\n color*=1.-swelling*vec3(.214,.26,.294)*(1.-smoothstep(-20.,35.,projection))*(.21+.79*smoothstep(-12.,4.,outer));\n float sh=box(pos-bow-vec2(5.,9.)-filmMotion*.25,vec2(164.,192.),13.);\n float boundary=1.-smoothstep(-15.-swelling*4.,13.+swelling*17.,sh);\n color*=1.-vec3(.27,.315,.34)*boundary*(.24+.76*smoothstep(-9.,2.,outer));\n color*=1.-.057*(1.-smoothstep(-4.,4.,outer));\n if(outer>12.){result=vec4(color,1.);return;}\n vec4 line=texture(front,vec2(uvAt(pos).x,.5));\n float diff=(lineAt(pos.x+3.)-lineAt(pos.x-3.))/6.;\n float dist=(pos.y-lineAt(pos.x))/sqrt(1.+diff*diff);\n float boundaryW=wall(pos);\n float d=min(boundaryW,dist),water=smoothstep(-.84,.61,dist)*smoothstep(-1.2,2.2,boundaryW);\n float meniscus=exp(-.016*sq(pos.y-lineAt(pos.x)-3.2));\n vec3 z=profile(pos);\n vec2 flex=vec2(0.);\n float crease=0.,coupling=0.,pin=0.,groove=0.;\n // Plastic under a fingertip develops short radial folds. They die off\n // when the pressure is removed, leaving the water itself in motion.\n for(int i=0;i<5;i++){\n  if(tips[i].z<.002)continue;\n  vec2 r=pos-tips[i].xy;\n  float dist=length(r)+.001;\n  float a=atan(r.y,r.x)+tips[i].w;\n  float load=tips[i].z;\n  float fall=.91*load*smoothstep(14.,37.,dist)*(1.-smoothstep(39.,109.,dist));\n  float t=sin(3.*a+1.51*sin(2.*a+.012*dist)+.019*dist);\n  float k=exp(-53.*t*t);\n  crease+=fall*k;\n  groove+=load*(1.-smoothstep(42.,85.+22.*cos(3.*a),dist))*smoothstep(13.,28.,dist)*exp(-89.*sq(t+.189));\n  pin+=load*exp(-dist*dist*.00064);\n  flex+=vec2(-r.y,r.x)/dist*(k*t*1.25*fall);\n  coupling+=load*exp(-dist*dist*.0016);\n }\n vec2 ripple=vec2(.014*cos(pos.y*.164+sin(pos.x*.23))+.012*cos(pos.x*.44+.22*pos.y),.009*cos(.21*pos.x-.36*pos.y)+.014*sin(.151*pos.x+.12*pos.y));\n vec2 slope=z.xy+flex+ripple*(.42+1.38*exp(-abs(d)*.059));\n vec3 normal=normalize(vec3(-slope,1.));\n vec2 bending=ray(normal,vec3(.04,-.09,-1.),z.z*2.43);\n bending+=clamp(sheet.yz,vec2(-.76),vec2(.76))*(sheet.x*.26);\n // Refraction through the bowed sides of the bag magnifies the table.\n float base=smoothstep(0.,37.,boundaryW)*smoothstep(-2.,29.,dist);\n vec2 lens=-vec2(.083*pos.x,.069*(pos.y-58.));\n float run=clamp(line.g-line.r,-26.,26.);\n lens+=vec2(line.b*32.+diff*1.7,run*.65)*exp(-abs(dist)*.008);\n vec2 under=pos+bending;\n bending+=lens*base;\n vec3 wet=table(screen+rotate(turn)*(bending*scale));\n vec2 samplePos=pos+clamp(.224*bending,vec2(-4.2),vec2(4.2))*water+filmMotion*.052;\n vec4 j=extractAt(samplePos)*water;\n vec2 warp=clamp(j.xy*(4.+16.*j.w),vec2(-4.),vec2(4.));\n if(j.z>.005)wet=table(screen+rotate(turn)*((bending+warp)*scale));\n vec4 items=texture(contents,(samplePos+.62*warp)/vec2(352.,384.)+.5);\n float keep=1.-.84*items.a;\n wet*=mix(vec3(.968,1.012,.899),vec3(.883,1.017,.694),tint);\n wet+=mix(vec3(.003,.011,.004),vec3(.058,.058,.009),tint);\n wet=items.rgb+(1.-items.a)*wet;\n wet=pulpLight(wet,j,samplePos,items);\n color=items.rgb+(1.-items.a)*color;\n float glow=caustic(under);\n float thickness=sat(z.z/33.)*keep;\n wet*=vec3(.99,1.,1.008)-vec3(.165,.032,-.063)*thickness;\n wet+=vec3(.006,.021,.042)*thickness;\n float gather=glow/(1.+abs(glow)*.44);\n float fold=clamp(abs(mat.g)*.11+abs(mat.b)*.083,0.,1.);\n wet*=1.+gather*(.285-.173*sat(pin)+.027*fold)*(.6+.4*keep);\n wet*=1.-.065*sat(pin)*sat(z.z/18.);\n wet*=1.-.027*sat(mat.a*.044);\n // Ambient contact and grazing-angle darkening near the curved seam.\n float nd=normal.z,side=sq(1.-nd);\n wet*=1.-.035*meniscus-.39*side-.237*exp(-max(0.,d)*.119);\n wet+=vec3(.055,.064,.083)*side;\n vec2 reflected=normal.xy+pos*vec2(.00076,.00087);\n reflected.y+=.015*sin(.02*pos.x+.015*pos.y);\n reflected.x+=.02*sin(.041*pos.y-.012*pos.x);\n float shine=gleam(reflected);\n float lip=exp(-.91*sq(d-1.76));\n float glint=shine*(.58+.42*keep)*(.58+.25*(1.-nd))*(1.-.82*sat(pin))+.09*side;\n wet=mix(wet,vec3(1.05,1.067,1.095),sat(glint*(1.-.54*swelling)));\n wet+=vec3(.022,.033,.046)*shine+.067*crease-.052*groove;\n wet*=1.-coupling*.022;\n // Narrow light and dark bands at the moving meniscus.\n color=mix(color,wet,water);\n if(boundaryW>0.){\n  if(dist<18.&&dist>-30.)color=face(color,pos,screen,line,dist,boundaryW,diff);\n  if(dist< -4.&&pos.y> -175.&&items.a<.2){\n   float reach=smoothstep(-172.,-64.,pos.y);\n   vec2 skin=pos-filmMotion*.55;\n   float wetting=smoothstep(0.,18.,pos.y-line.a);\n   float stay=max(wetting,.41*reach);\n   vec3 drops=dropLayer(color,skin+vec2(293.,186.),17.8,.41,2.98);\n   drops=dropLayer(drops,skin+vec2(991.,357.),7.3,.17,1.01);\n   drops=dropLayer(drops,skin+vec2(189.,367.),31.6,.21,4.12);\n   color=mix(color,drops,stay*smoothstep(3.,12.,-dist)*smoothstep(0.,10.,boundaryW));\n  }\n }\n vec2 flexed=pos-bow-filmMotion*(.4+.41*water)-clamp(slope,vec2(-1.),vec2(1.))*.78;\n flexed+=clamp(sheet.yz,vec2(-.8),vec2(.8))*sheet.x*.16;\n vec2 filmUV=flexed/432.+.5;\n vec4 top=texture(plastic,filmUV);\n float contact=smoothstep(-2.,2.,-outer);\n color+=.052*crease-.04*groove;\n float tautness=swelling*smoothstep(1.,26.,sheet.x);\n color=mix(color,top.rgb,top.a*(1.-.30*water-.07*items.a)*(1.-.76*tautness));\n color=reflection(color,pos,sheet,ripple+.44*flex+vec2(.021,-.037)*pin,contact);\n color+=vec3(.01,.011,.012)*contact;\n color*=1.-contact*(1.-water)*.021;\n result=vec4(color,1.);\n}\n"}
+const crab=false,src={"shape":"precision highp float;\nprecision highp sampler2D;\nuniform sampler2D field,front;\nuniform vec2 view;\nuniform vec3 horizon;\nvec2 normalG(){return horizon.xy;}\nvec2 tangentG(){return vec2(horizon.y,-horizon.x);}\nfloat across(vec2 p){return dot(p,tangentG());}\nfloat along(vec2 p){return dot(p,normalG());}\nfloat frontUV(float u){return .5+.5*u/horizon.z;}\nuniform float scale,turn;\nuniform vec4 tips[5];\nmat2 rotate(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}\nfloat sat(float x){return clamp(x,0.,1.);}\nfloat sq(float x){return x*x;}\nfloat lineAt(float x){\n float q=frontUV(x);\n return .25*texture(front,vec2(q-.008,.5)).r+.5*texture(front,vec2(q,.5)).r+.25*texture(front,vec2(q+.008,.5)).r;\n}\nvec2 uvAt(vec2 p){return p/vec2(320.,360.)+.5;}\n// Compact cubic B-spline reconstruction of the simulated water depth.\nfloat depth(vec2 p){\n vec2 sz=vec2(80.,90.),s=p*.25+sz*.5-.5,f=fract(s),a=1.-f;\n vec2 w0=a*a*a/6.,w1=(4.-6.*f*f+3.*f*f*f)/6.;\n vec2 w3=f*f*f/6.,w2=1.-w0-w1-w3;\n vec2 h=w2+w3;\n vec2 lo=(floor(s)-.5+w1/(w0+w1))/sz,hi=(floor(s)+1.5+w3/h)/sz;\n return mix(mix(texture(field,lo).r,texture(field,vec2(hi.x,lo.y)).r,h.x),\n            mix(texture(field,vec2(lo.x,hi.y)).r,texture(field,hi).r,h.x),h.y);\n}\n\nfloat wall(vec2 p){\n float x=abs(p.x)+4.2*sq(p.y/181.)+1.05*sin(.073*p.y+.25)+.65*cos(.109*p.x-.19*p.y);\n float y=p.y+1.6*sin(.053*p.x+.2)+.49*sin(.16*p.x);\n vec2 q=vec2(x-163.,abs(y)-178.)+vec2(14.);\n return 14.-(length(max(q,vec2(0.)))+min(max(q.x,q.y),0.));\n}\nfloat inner(vec2 p){return min(wall(p),along(p)-lineAt(across(p)));}\nfloat surfaceZ(vec2 x){\n float w=wall(x);\n float d=along(x)-lineAt(across(x));\n float edge=sqrt(max(0.,1.-sq(1.-sat(w/38.))));\n float liquid=13.+10.*smoothstep(-14.,121.,d);\n vec4 column=texture(front,vec2(frontUV(across(x)),.5));\n float curl=clamp(column.g-column.r,-19.,19.);\n float bump=sin(.093*x.x+.221*curl+.046*x.y)*.51+sin(.043*x.x-.11*x.y+.27*curl)*.49;\n liquid+=clamp(.185*curl+10.*abs(column.b),-3.,5.)*exp(-abs(d)*.014)*(1.+.39*bump);\n float rim=smoothstep(-5.,10.,d);\n float z=liquid*rim*edge;\n float f=depth(x);\n return max(.01,z+f*(.72+.18*rim)*smoothstep(-4.,19.,d));\n}\nvec3 profile(vec2 x){\n // Differentiate a smoothed optical surface, not a screen-space normal map.\n vec2 ex=vec2(1.85,0.);\n vec2 slope=vec2(surfaceZ(x+ex)-surfaceZ(x-ex),surfaceZ(x+ex.yx)-surfaceZ(x-ex.yx))/3.7;\n return vec3(slope,surfaceZ(x));\n}\nvec2 ray(vec3 n,vec3 fromAir,float distance){\n vec3 v=refract(normalize(fromAir),n,.7502);\n return distance*(v.xy/max(.29,-v.z)-fromAir.xy/max(.3,-fromAir.z));\n}\n","lens":"// Map a grid of incident rays to the wood. The area of every projected\n// triangle determines the amount of light reaching that part of the table.\nlayout(location=0) in vec2 xyz;\nout vec2 source;\nvoid main(){\n vec3 s=profile(xyz);\n vec3 n=normalize(vec3(-s.xy,1.));\n vec2 target=xyz+ray(n,vec3(.39,.46,-1.),s.z);\n source=xyz;\n gl_Position=vec4(target/vec2(190.,208.),0.,1.);\n}\n","light":"precision highp float;\nin vec2 source;\nout vec4 result;\nvoid main(){\n vec2 x=dFdx(source),y=dFdy(source);\n float flux=abs(x.x*y.y-x.y*y.x)*4.;\n result=vec4(vec3(min(flux,6.)*.14),1.);\n}\n","shade":"uniform sampler2D wood,plastic,lightmap,contents,nectar;\nuniform float tint,charged;\nuniform vec2 centre;\nuniform float grainSize;\nout vec4 result;\nvec3 table(vec2 p){\n vec2 t=p/grainSize+.5;\n return texture(wood,t).rgb*vec3(1.04,1.022,.975)+vec3(.019,.021,.025);\n}\nfloat box(vec2 x,vec2 size,float radius){\n vec2 q=abs(x)-size+radius;\n return length(max(q,0.))+min(max(q.x,q.y),0.)-radius;\n}\nfloat caustic(vec2 t){\n vec2 uv=t/vec2(380.,416.)+.5;\n float s=textureLod(lightmap,uv,.8).r*.5+textureLod(lightmap,uv,1.98).r*.35+textureLod(lightmap,uv,3.15).r*.15;\n return (s-.14118)/.14;\n}\nfloat pane(vec2 p,vec2 size,float softness){\n return 1.-smoothstep(-softness,softness,box(p,size,.016));\n}\nfloat gleam(vec2 q){\n // Broad skylight and the thin edge of the same window reflected in the pouch.\n vec2 p=rotate(.15)*(q+vec2(.285,.285));\n float a=pane(p,vec2(.31,.102),.043)*.365;\n a+=pane(p+vec2(0.,.115),vec2(.308,.010),.02)*.42;\n a+=pane(p-vec2(.04,.075),vec2(.264,.009),.009)*.19;\n a*=.23+.77*smoothstep(.002,.032,abs(p.x+.078));\n vec2 l=rotate(-.26)*(q-vec2(.495,-.055));\n a+=pane(l,vec2(.031,.284),.031)*.54;\n a+=pane(l-vec2(.056,0.),vec2(.009,.206),.012)*.41;\n vec2 h=rotate(.07)*(q-vec2(-.17,.39));\n a+=pane(h,vec2(.242,.019),.026)*.37;\n a+=.063*exp(-5.*dot(p,p));\n return a;\n}\n// Visible thickness of the free surface between the two plastic sheets.\n// The far contact line lags the near one when the wave runs up the wall.\nvec3 face(vec3 c,vec2 p,vec2 screen,vec4 line,float d,float edge,float slope){\n float x=across(p),lag=clamp(line.g-line.r,-21.,21.);\n float chop=min(1.,abs(line.b)*3.+abs(lag)*.037);\n float wav=.54*sin(.175*x+.29*lag)+.33*sin(.069*x-.12*lag)+.17*cos(.40*x);\n float width=max(1.8,(7.7+1.8*wav-.52*lag+1.2*chop)*sqrt(smoothstep(0.,21.,edge)));\n float back=d+width;\n float l=smoothstep(-.72,.69,back)*(1.-smoothstep(-.42,1.39,d))*smoothstep(0.,3.,edge);\n float q=sat(-d/width);\n vec2 n=normalize(normalG()-slope*tangentG());\n vec2 r=rotate(turn)*n;\n vec3 timber=table(screen+scale*r*(14.+61.*q+18.*wav-4.*lag));\n float side=sin(.061*x+.38*lag+1.65*wav+2.2*slope);\n float reflectivity=smoothstep(.41,.85,side);\n vec3 band=mix(timber*vec3(.93,.975,1.),vec3(.88,.938,.953),.05+.62*reflectivity*smoothstep(.25,.72,q));\n band*=1.-(.35+.23*side)*exp(-6.*q)-.13*exp(-23.*(1.-q));\n band+=vec3(.21,.21,.22)*exp(-43.*sq(q-.75))*(.4+.6*side);\n c=mix(c,band,l);\n float f=smoothstep(0.,4.,edge);\n c*=1.-f*(.22*exp(-1.64*sq(back+.12))+(.38+.17*wav)*exp(-1.31*sq(d+.05)));\n c+=f*vec3(.32,.36,.37)*(exp(-1.72*sq(back+1.02))*(.34+.32*side)+exp(-1.13*sq(d-1.36))*(.64-.29*side));\n c+=f*vec3(.13,.162,.17)*exp(-.9*sq(d+1.57+.39*wav))*(.42+.38*side);\n c*=1.-f*.11*exp(-.12*sq(d-5.6+2.1*wav));\n return c;\n}\n// A patch of water left on the air side of the transparent film. Its\n// footprint is anchored to the sheet while the free surface moves past it.\nvec3 dropLayer(vec3 c,vec2 p,float cell,float amount,float size){\n vec2 id=floor(p/cell);\n vec3 h=fract(id.xyx*vec3(.1031,.103,.0973));\n h+=dot(h,h.yzx+33.33);\n h=fract((h.xxy+h.yzz)*h.zyx);\n if(h.z>amount)return c;\n vec2 z=(fract(p/cell)-.5-.55*(h.xy-.5))*cell;\n float rad=(.48+size*sq(h.z/max(amount,.04)));\n z.y*=.91;\n z.x+=.104*z.y*sin(z.y*.4+6.*h.x);\n float dist=length(z);\n if(dist>rad*1.98+1.)return c;\n vec2 q=z/rad;\n float k=length(q);\n vec2 sun=rotate(-turn)*vec2(.52,.76);\n float day=dot(normalize(q+vec2(.001)),sun);\n float rim=exp(-1.5*sq((k-.87)*rad));\n float shine=exp(-14.*dot(q+.5*sun,q+.5*sun));\n float light=exp(-8.*dot(q-.58*sun,q-.58*sun));\n float shadow=exp(-4.*sq(length(q-.44*sun)-.8));\n c*=1.-.114*shadow-.26*rim-.16*exp(-2.*k*k);\n c+=vec3(.64,.66,.7)*shine+vec3(.29,.31,.34)*light+vec3(.12)*rim*max(0.,day);\n return c;\n}\n\nuniform sampler2D crown;\nuniform float swelling,shift;\nvec4 skinAt(vec2 p){\n return texture(crown,(p*.2+vec2(34.5,40.5))/vec2(69.,81.));\n}\n// The normal and the position are taken from the same surface. Keep\n// wood at its table coordinates as the crown rises away from it.\nvec2 materialCoord(vec2 v){\n if(swelling<.0002)return v;\n vec2 p=v;\n for(int k=0;k<4;k++){\n  vec2 b=max(vec2(0.),1.-vec2(sq(p.x/170.),sq(p.y/200.)));\n  float z=skinAt(p).r;\n  float pull=.044*shift*p.x/170.;\n  vec2 r=p*(1.-swelling*(vec2(.037,.022)+(vec2(.085,.075)+pull)*b.yx)+z*vec2(.00058,.00032));\n  r.y-=.191*z+(7.+105.*pull)*swelling;\n  p+=v-r;\n }\n return p;\n}\nvec3 reflection(vec3 color,vec2 p,vec4 sheet,vec2 crinkle,float coverage){\n float v=swelling;\n float fade=smoothstep(0.,.046,v)*smoothstep(.2,7.,sheet.x);\n if(fade<.0001)return color;\n vec2 q=p/vec2(163.,181.);\n float edge=max(abs(q.x),abs(q.y));\n float rim=smoothstep(.45,1.,edge);\n vec2 curve=rotate(turn)*(sheet.yz+crinkle*(.32+.68*rim)+.012*vec2(sin(.084*p.y+.014*p.x),sin(.075*p.x-.024*p.y)));\n vec3 n=normalize(vec3(-curve,1.));\n float grazing=pow(1.-n.z,1.32);\n vec2 r=n.xy+rotate(turn)*.068*q;\n float shininess=smoothstep(0.,.33,v);\n // Soft daylight on a slightly crinkled transparent film.\n vec2 sky=rotate(-.27)*(r-vec2(-.255,-.318));\n float soft=pane(sky,vec2(.31,.108),.07)*.32;\n float strip=.54*pane(sky+vec2(.018,.11),vec2(.25,.013),.015);\n float second=.26*pane(sky-vec2(.018,.07),vec2(.284,.019),.026);\n float paneBreak=.18+.82*smoothstep(.009,.025,abs(sky.x-.077));\n float spec=(soft+strip+second)*paneBreak;\n float shoulder=clamp(1.-.84*sheet.w,0.,1.);\n vec2 lip=rotate(.06)*(r-vec2(.055,-.583));\n spec+=.34*pane(lip,vec2(.323,.021),.031)*(.65+.35*cos(9.*r.x));\n spec+=.23*pane(lip+vec2(.05,.045),vec2(.217,.009),.016);\n spec+=.21*exp(-30.*sq(r.x+.563)-8.*sq(r.y+.086));\n vec2 other=rotate(.17)*(r-vec2(.542,-.109));\n spec+=pane(other,vec2(.036,.304),.036)*.48+pane(other-vec2(.072,.002),vec2(.013,.28),.014)*.54;\n vec2 floorLight=rotate(-.087)*(r-vec2(-.188,.557));\n spec+=.35*pane(floorLight,vec2(.43,.023),.026);\n float beam=exp(-5.8*dot(sky,sky));\n float fresnel=grazing*(.33+.54*smoothstep(.34,.64,-r.x+.44*r.y));\n float strength=(.28+.72*shininess)*(.67+.33*smoothstep(.05,.95,v));\n float top=clamp(.43+.57*dot(n,vec3(-.45,-.54,.68)),0.,1.);\n color*=1.-fade*(.55*grazing+.084*(1.-top)+.126*rim*strength+.127*sheet.w);\n color=mix(color,vec3(1.06,1.079,1.102),fade*sat(fresnel+strength*(shoulder*spec+.108*beam)));\n return color;\n}\n\n// Use the local concentration gradient to refract what's behind the juice.\nvec4 extractAt(vec2 p){\n if(charged<.5)return vec4(0);\n vec2 v=vec2(1./352.,1./384.);\n vec2 uv=p*v+.5;\n vec2 sampleMix=texture(nectar,uv).rg;\n float rho=sampleMix.r;\n if(rho<.005)return vec4(0);\n float x=texture(nectar,uv+vec2(v.x,0)).r-texture(nectar,uv-vec2(v.x,0)).r;\n float y=texture(nectar,uv+vec2(0,v.y)).r-texture(nectar,uv-vec2(0,v.y)).r;\n return vec4(x,y,rho,sampleMix.y);\n}\nvec3 pulpLight(vec3 wet,vec4 j,vec2 p,vec4 layer){\n float d=j.z;\n if(d<.005)return wet;\n float heart=smoothstep(.229,.438,d);\n float lip=smoothstep(.198,.277,d)*(1.-smoothstep(.29,.575,d));\n float grade=length(j.xy);\n vec3 n=normalize(vec3(-j.xy*(2.1+lip*5.75),1.));\n float lit=dot(n.xy,vec2(-.67,-.74));\n float rim=smoothstep(.055,.26,grade);\n float glint=smoothstep(.055,.165,d);\n float thick=smoothstep(.32,.89,d);\n vec3 nectarColor=mix(vec3(.59,.671,.165),vec3(.92,.882,.47),thick);\n float speck=sin(p.x*1.8+j.x*3.)*sin(p.y*1.1+j.y*9.);\n nectarColor+=lit*.094+speck*.017;\n float spark=smoothstep(.82,.995,max(layer.r,layer.b));\n vec3 film=mix(wet,nectarColor,mix(.5*d,.14*glint+.595*heart,j.w)*(1.-.67*spark));\n film*=1.-j.w*lip*(.095+.095*rim);\n film+=j.w*vec3(.115,.103,.019)*smoothstep(.32,.4,d)*(1.-smoothstep(.4,.55,d));\n float gloss=gleam(n.xy+.062*vec2(sin(.082*p.y),cos(.059*p.x)));\n float streak=smoothstep(.59,.865,lit)*(1.-smoothstep(.87,.96,lit));\n float sheen=j.w*(gloss*1.72+.19*streak)*smoothstep(.011,.101,grade)*(.71*heart+.92*lip);\n film+=j.w*vec3(.11,.1,.034)*glint*rim*max(0.,-lit);\n return mix(film,vec3(1.05,1.08,.99),sat(sheen));\n}\n\nvoid main(){\n vec2 screen=vec2(gl_FragCoord.x,view.y-gl_FragCoord.y)-centre;\n vec2 basePos=rotate(-turn)*screen/scale;\n vec2 pos=materialCoord(basePos);\n vec4 sheet=skinAt(pos);\n vec3 color=table(screen);\n if(abs(basePos.x)>232.||abs(basePos.y)>264.){result=vec4(color,1.);return;}\n vec4 mat=texture(field,uvAt(pos));\n vec2 filmMotion=mat.gb;\n vec2 edge=vec2(1.-sq(pos.y/201.),1.-sq(pos.x/169.));\n vec2 bow=(pos/vec2(169.,200.))*vec2(-3.2,-6.35)*edge;\n float outer=box(pos-bow-filmMotion*.14,vec2(169.,199.5),3.1);\n vec2 shadowShift=rotate(-turn)*vec2(10.,18.)*swelling;\n float projection=box(basePos-shadowShift-vec2(5.,8.),vec2(155.,183.)-swelling*vec2(5.,10.),19.);\n color*=1.-swelling*vec3(.214,.26,.294)*(1.-smoothstep(-20.,35.,projection))*(.21+.79*smoothstep(-12.,4.,outer));\n float sh=box(pos-bow-vec2(5.,9.)-filmMotion*.25,vec2(164.,192.),13.);\n float boundary=1.-smoothstep(-15.-swelling*4.,13.+swelling*17.,sh);\n color*=1.-vec3(.27,.315,.34)*boundary*(.24+.76*smoothstep(-9.,2.,outer));\n color*=1.-.057*(1.-smoothstep(-4.,4.,outer));\n if(outer>12.){result=vec4(color,1.);return;}\n vec4 line=texture(front,vec2(frontUV(across(pos)),.5));\n float diff=(lineAt(across(pos)+3.)-lineAt(across(pos)-3.))/6.;\n float dist=(along(pos)-lineAt(across(pos)))/sqrt(1.+diff*diff);\n float boundaryW=wall(pos);\n float d=min(boundaryW,dist),water=smoothstep(-.84,.61,dist)*smoothstep(-1.2,2.2,boundaryW);\n float meniscus=exp(-.016*sq(along(pos)-lineAt(across(pos))-3.2));\n vec3 z=profile(pos);\n vec2 flex=vec2(0.);\n float crease=0.,coupling=0.,pin=0.,groove=0.;\n // Plastic under a fingertip develops short radial folds. They die off\n // when the pressure is removed, leaving the water itself in motion.\n for(int i=0;i<5;i++){\n  if(tips[i].z<.002)continue;\n  vec2 r=pos-tips[i].xy;\n  float dist=length(r)+.001;\n  float a=atan(r.y,r.x)+tips[i].w;\n  float load=tips[i].z;\n  float fall=.91*load*smoothstep(14.,37.,dist)*(1.-smoothstep(39.,109.,dist));\n  float t=sin(3.*a+1.51*sin(2.*a+.012*dist)+.019*dist);\n  float k=exp(-53.*t*t);\n  crease+=fall*k;\n  groove+=load*(1.-smoothstep(42.,85.+22.*cos(3.*a),dist))*smoothstep(13.,28.,dist)*exp(-89.*sq(t+.189));\n  pin+=load*exp(-dist*dist*.00064);\n  flex+=vec2(-r.y,r.x)/dist*(k*t*1.25*fall);\n  coupling+=load*exp(-dist*dist*.0016);\n }\n vec2 ripple=vec2(.014*cos(pos.y*.164+sin(pos.x*.23))+.012*cos(pos.x*.44+.22*pos.y),.009*cos(.21*pos.x-.36*pos.y)+.014*sin(.151*pos.x+.12*pos.y));\n vec2 slope=z.xy+flex+ripple*(.42+1.38*exp(-abs(d)*.059));\n vec3 normal=normalize(vec3(-slope,1.));\n vec2 bending=ray(normal,vec3(.04,-.09,-1.),z.z*2.43);\n bending+=clamp(sheet.yz,vec2(-.76),vec2(.76))*(sheet.x*.26);\n // Refraction through the bowed sides of the bag magnifies the table.\n float base=smoothstep(0.,37.,boundaryW)*smoothstep(-2.,29.,dist);\n vec2 lens=-vec2(.083*pos.x,.069*(pos.y-58.));\n float run=clamp(line.g-line.r,-26.,26.);\n lens+=(tangentG()*(line.b*32.+diff*1.7)+normalG()*(run*.65))*exp(-abs(dist)*.008);\n vec2 under=pos+bending;\n bending+=lens*base;\n vec3 wet=table(screen+rotate(turn)*(bending*scale));\n vec2 samplePos=pos+clamp(.224*bending,vec2(-4.2),vec2(4.2))*water+filmMotion*.052;\n vec4 j=extractAt(samplePos)*water;\n vec2 warp=clamp(j.xy*(4.+16.*j.w),vec2(-4.),vec2(4.));\n if(j.z>.005)wet=table(screen+rotate(turn)*((bending+warp)*scale));\n vec4 items=texture(contents,(samplePos+.62*warp)/vec2(352.,384.)+.5);\n float keep=1.-.84*items.a;\n wet*=mix(vec3(.968,1.012,.899),vec3(.883,1.017,.694),tint);\n wet+=mix(vec3(.003,.011,.004),vec3(.058,.058,.009),tint);\n wet=items.rgb+(1.-items.a)*wet;\n wet=pulpLight(wet,j,samplePos,items);\n color=items.rgb+(1.-items.a)*color;\n float glow=caustic(under);\n float thickness=sat(z.z/33.)*keep;\n wet*=vec3(.99,1.,1.008)-vec3(.165,.032,-.063)*thickness;\n wet+=vec3(.006,.021,.042)*thickness;\n float gather=glow/(1.+abs(glow)*.44);\n float fold=clamp(abs(mat.g)*.11+abs(mat.b)*.083,0.,1.);\n wet*=1.+gather*(.285-.173*sat(pin)+.027*fold)*(.6+.4*keep);\n wet*=1.-.065*sat(pin)*sat(z.z/18.);\n wet*=1.-.027*sat(mat.a*.044);\n // Ambient contact and grazing-angle darkening near the curved seam.\n float nd=normal.z,side=sq(1.-nd);\n wet*=1.-.035*meniscus-.39*side-.237*exp(-max(0.,d)*.119);\n wet+=vec3(.055,.064,.083)*side;\n vec2 reflected=normal.xy+pos*vec2(.00076,.00087);\n reflected.y+=.015*sin(.02*pos.x+.015*pos.y);\n reflected.x+=.02*sin(.041*pos.y-.012*pos.x);\n float shine=gleam(reflected);\n float lip=exp(-.91*sq(d-1.76));\n float glint=shine*(.58+.42*keep)*(.58+.25*(1.-nd))*(1.-.82*sat(pin))+.09*side;\n wet=mix(wet,vec3(1.05,1.067,1.095),sat(glint*(1.-.54*swelling)));\n wet+=vec3(.022,.033,.046)*shine+.067*crease-.052*groove;\n wet*=1.-coupling*.022;\n // Narrow light and dark bands at the moving meniscus.\n color=mix(color,wet,water);\n if(boundaryW>0.){\n  if(dist<18.&&dist>-30.)color=face(color,pos,screen,line,dist,boundaryW,diff);\n  if(dist< -4.&&boundaryW>0.&&items.a<.2){\n   float reach=smoothstep(-175.,-64.,along(pos));\n   vec2 skin=pos-filmMotion*.55;\n   float wetting=smoothstep(0.,18.,along(pos)-line.a);\n   float stay=max(wetting,.41*reach);\n   vec3 drops=dropLayer(color,skin+vec2(293.,186.),17.8,.41,2.98);\n   drops=dropLayer(drops,skin+vec2(991.,357.),7.3,.17,1.01);\n   drops=dropLayer(drops,skin+vec2(189.,367.),31.6,.21,4.12);\n   color=mix(color,drops,stay*smoothstep(3.,12.,-dist)*smoothstep(0.,10.,boundaryW));\n  }\n }\n vec2 flexed=pos-bow-filmMotion*(.4+.41*water)-clamp(slope,vec2(-1.),vec2(1.))*.78;\n flexed+=clamp(sheet.yz,vec2(-.8),vec2(.8))*sheet.x*.16;\n vec2 filmUV=flexed/432.+.5;\n vec4 top=texture(plastic,filmUV);\n float contact=smoothstep(-2.,2.,-outer);\n color+=.052*crease-.04*groove;\n float tautness=swelling*smoothstep(1.,26.,sheet.x);\n color=mix(color,top.rgb,top.a*(1.-.30*water-.07*items.a)*(1.-.76*tautness));\n color=reflection(color,pos,sheet,ripple+.44*flex+vec2(.021,-.037)*pin,contact);\n color+=vec3(.01,.011,.012)*contact;\n color*=1.-contact*(1.-water)*.021;\n result=vec4(color,1.);\n}\n"}
 ;
 function sticker(){
  let s=surface(348,258),g=s.getContext('2d')
@@ -9564,7 +9564,7 @@ class Pouch{
    // Shallow near the air pocket. The stretched lower part of the
    // pouch has increasing stiffness, rather than an unbounded wedge.
    const lip=-67+.042*x-6.4*(x/160)**12+.57*Math.sin(x*.089)+.23*Math.sin(x*.21)
-   const d=y-lip,h=d<0?.44*d:22*d/(d+26)
+   const h=17.5
    this.bed[k]=h;this.h[k]=Math.max(0,this.bed[k]);this.volume+=this.h[k]
    this.line[i]=lip+3
   }
@@ -9597,9 +9597,10 @@ class Pouch{
     lean+=a.turn*a.force
     continue
    }
-   const strength=a.force*smooth((a.y-this.line[clamp(Math.round((a.x+158)*.25),0,NX-1)]+36)/64)
-   push+=a.vx*strength
-   const X=(a.x+158)*.25
+   const strength=a.force*smooth((tide.wet(a.x,a.y)+36)/64)
+   const tx=a.vx*tide.c-a.vy*tide.s,ty=a.vx*tide.s+a.vy*tide.c
+   push+=tx*strength
+   const X=tide.bin(tide.u(a.x,a.y))
    const j0=Math.max(0,Math.floor(X)-32),j1=Math.min(NX-1,Math.ceil(X)+32)
    for(let i=j0;i<=j1;i++){
     const t=(i-X)*.106,fall=Math.exp(-t*t)
@@ -9608,7 +9609,7 @@ class Pouch{
     const side=(i-X)*.065
     // Horizontal momentum travels with the stroke. An upward stroke
     // gathers liquid from both sides and drives a crest above the fingertip.
-    v[i]+=strength*Math.exp(-side*side)*(.00235*a.vx+.0042*side*a.vy)
+    v[i]+=strength*Math.exp(-side*side)*(.00235*tx+.0042*side*ty)
    }
   }
   for(let i=0;i<NX;i++)total+=load[i]
@@ -9616,7 +9617,7 @@ class Pouch{
   const prev=this.bank
   this.bank+=(target-prev)*(holding?.109:.052)
   const accel=clamp(this.bank-prev,-.021,.021)
-  const tilt=Math.tan(this.bank)
+  const tilt=0
   for(let i=0;i<NX;i++){
    const x=i*4-158
    const elev=w[i]+.54*load[i]+.46*total/NX
@@ -9786,6 +9787,255 @@ class Pouch{
 }
 
 ;
+// Acceleration is converted to the displayed screen axes before the angle is
+// unwrapped. Compass heading never enters the tilt or the saved game.
+const wrapTilt=r=>Math.atan2(Math.sin(r),Math.cos(r))
+const tilt={
+ mode:'off',target:0,strength:1,impulse:0,ax:0,ay:0,note:'',until:0,epoch:0,
+ wake:null,timer:0,lastAttitude:-Infinity,polarity:1,
+ get on(){return this.mode!=='off'},
+ message(txt){
+  this.note=txt;this.until=sim.time+2.55;this.changed()
+ },
+ changed(){
+  dirty=true;activate(4);this.wake?.()
+ },
+ project(x,y){
+  const a=(screen.orientation?.angle??window.orientation??0)*Math.PI/180
+  return [x*Math.cos(a)+y*Math.sin(a),y*Math.cos(a)-x*Math.sin(a)]
+ },
+ setVector(x,y){
+  if(!Number.isFinite(x+y))return
+  const mag=Math.hypot(x,y)
+  const before=this.mode
+  this.mode='phone'
+  if(before!=='phone'){
+   clearTimeout(this.timer);this.message('轻轻倾斜手机')
+  }
+  // Azimuth is undefined when the screen is horizontal. Hold the last
+  // stable direction until there is enough in-plane gravity again.
+  const strength=clamp(mag,.11,1)
+  const r=mag<.115?this.target:Math.atan2(x,y)
+  if(Math.abs(wrapTilt(r-this.target))<.008&&Math.abs(this.strength-strength)<.038)return
+  this.target=r;this.strength=strength;this.changed()
+ },
+ listen(){
+  const active=()=>this.mode==='wait'||this.mode==='phone'
+  const valid=v=>v&&Number.isFinite(v.x)&&Number.isFinite(v.y)
+  let base=null,prev=0
+  this.orientation=e=>{
+   if(!active()||!Number.isFinite(e.beta)||!Number.isFinite(e.gamma))return
+   const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180
+   this.lastAttitude=performance.now()
+   this.setVector(...this.project(Math.cos(b)*Math.sin(g),Math.sin(b)))
+  }
+  this.motion=e=>{
+   if(!active())return
+   const now=performance.now(),incl=e.accelerationIncludingGravity,linear=e.acceleration
+   let d=clamp((now-prev)/1000,.004,.15);prev=now
+   let x=0,y=0,z=0
+   if(valid(incl)){
+    const [i,j]=this.project(-incl.x,incl.y),k=incl.z||0
+    base??=[i,j,k]
+    const a=1-Math.exp(-d*6)
+    base[0]+=a*(i-base[0]);base[1]+=a*(j-base[1]);base[2]+=a*(k-base[2])
+    if(now-this.lastAttitude<420){
+     const alignment=base[0]*Math.sin(this.target)+base[1]*Math.cos(this.target)
+     if(Math.abs(alignment)>3)this.polarity=Math.sign(alignment)
+    }else if(Math.hypot(...base)>2){
+     this.setVector(this.polarity*base[0]/9.81,this.polarity*base[1]/9.81)
+    }
+    x=i-base[0];y=j-base[1];z=k-base[2]
+   }
+   if(valid(linear)){
+    ;[x,y]=this.project(-linear.x,linear.y);z=linear.z||0
+   }else if(now-this.lastAttitude<380){
+    // A slow roll changes the direction of gravity but does not shake the bag.
+    x*=.4;y*=.4;z*=.4
+   }
+   const power=Math.hypot(x,y,z*.65)
+   if(power>1.65){
+    this.impulse=Math.max(this.impulse,clamp((power-1.65)/7))
+    this.ax=clamp(this.polarity*x/9.81,-1,1);this.ay=clamp(this.polarity*y/9.81,-1,1)
+    this.changed()
+   }
+  }
+  window.addEventListener('deviceorientation',this.orientation)
+  window.addEventListener('devicemotion',this.motion)
+ },
+ detach(){
+  clearTimeout(this.timer)
+  if(this.orientation)window.removeEventListener('deviceorientation',this.orientation)
+  if(this.motion)window.removeEventListener('devicemotion',this.motion)
+  this.orientation=this.motion=null
+  this.epoch++
+ },
+ stop(){
+  this.detach()
+  this.mode='off';this.strength=1;this.target=this.impulse=this.ax=this.ay=0
+  this.lastAttitude=-Infinity;this.note=''
+  this.changed();this.wake=null
+ },
+ manual(value){
+  if(this.mode!=='manual'){this.detach();this.mode='manual';this.note=''}
+  this.target=clamp(value,-pi,pi);this.strength=1;this.changed()
+ },
+ async toggle(wake){
+  if(this.on){this.stop();return}
+  this.wake=wake
+  this.mode='wait';this.message('正在连接重力感应')
+  this.polarity=/iPhone|iPad|iPod/.test(navigator.userAgent)?-1:1
+  const id=++this.epoch
+  const fallback=()=>{
+   if(this.epoch!==id||this.mode!=='wait')return
+   this.manual(.42);this.message('拖动「重力」模拟倾斜')
+  }
+  const sensors=[window.DeviceOrientationEvent,window.DeviceMotionEvent].filter(Boolean)
+  if(!sensors.length||!window.isSecureContext)return fallback()
+  // Call both permission methods in the trusted click, before any await.
+  const asks=sensors.filter(s=>typeof s.requestPermission==='function').map(s=>{
+   try{return Promise.resolve(s.requestPermission()).catch(()=>'denied')}catch{return Promise.resolve('denied')}
+  })
+  if(asks.length){
+   const res=await Promise.all(asks)
+   if(id!==this.epoch)return
+   if(!res.includes('granted'))return fallback()
+  }
+  if(id!==this.epoch)return
+  this.listen()
+  this.timer=setTimeout(fallback,1600)
+ }
+}
+
+;
+// The first free-surface mode rotates in the plane of the sealed pouch.
+// Coordinates u and v are tangent and normal to that mode. Equilibrate
+// the wet area of the clipped rectangle, including higher wave modes.
+class Horizon{
+ constructor(){
+  for(const k of ['lo','hi','lip','front','behind'])this[k]=new Float32Array(NX)
+  this.reset()
+ }
+ reset(){
+  this.angle=-.042;this.roll=0;this.s=Math.sin(this.angle);this.c=Math.cos(this.angle)
+  this.gx=this.s;this.gy=this.c;this.span=166
+  this.spin=this.rate=this.kick=this.heat=this.drive=this.unrest=this.ring=this.rv=0
+  this.pulse=0;this.strength=1;this.next=0;this.timer=0
+  this.front.fill(-67);this.behind.fill(-67);this.left=-155;this.right=155
+ }
+ u(x,y){return x*this.c-y*this.s}
+ v(x,y){return x*this.s+y*this.c}
+ bin(x){return clamp((x/this.span+1)*.5*NX-.5,0,NX-1.00001)}
+ line(x){
+  const z=this.bin(x),i=z|0
+  return this.front[i]+(this.front[i+1]-this.front[i])*(z-i)
+ }
+ wet(x,y){return this.v(x,y)-this.line(this.u(x,y))}
+ clipPath(ctx){
+  const {c,s,span,front}=this
+  ctx.beginPath()
+  for(let i=0;i<NX;i++){
+   let u=((i+.5)*2/NX-1)*span,v=front[i]
+   ctx.lineTo(c*u+s*v,-s*u+c*v)
+  }
+  ctx.lineTo(c*span+s*260,-s*span+c*260)
+  ctx.lineTo(-c*span+s*260,s*span+c*260);ctx.closePath()
+ }
+ carry(b,wall){
+  b.x=clamp(b.x,-wall,wall);b.y=clamp(b.y,-171,171)
+  const d=this.wet(b.x,b.y)
+  if(d<4){
+   const q=b.vx*this.s+b.vy*this.c
+   const kick=Math.min(0,q)*1.26
+   b.x=clamp(b.x+this.s*(4-d),-wall,wall)
+   b.y=clamp(b.y+this.c*(4-d),-171,171)
+   b.vx-=this.s*kick;b.vy-=this.c*kick
+  }
+ }
+ advance(dt,init=false){
+  const prev=this.rate
+  this.strength+=(tilt.strength-this.strength)*.128
+  const d=wrapTilt(tilt.target-this.roll)
+  const move=clamp(d*(1-Math.exp(-dt*16)),-8*dt,8*dt)
+  this.roll=wrapTilt(this.roll+move)
+  this.rate=move/dt
+  const bag=gravity(),g=bag+this.roll
+  const ax=tilt.ax*Math.cos(bag)+tilt.ay*Math.sin(bag),ay=tilt.ay*Math.cos(bag)-tilt.ax*Math.sin(bag)
+  this.gx=Math.sin(g);this.gy=Math.cos(g)
+  const shove=clamp(ax*this.gy-ay*this.gx,-.77,.77)
+  this.drive+=(shove-this.drive)*.24
+  const delta=wrapTilt(g+this.drive*.65-this.angle)
+  // Underdamped long wave, with extra losses at steep impacts.
+  const power=.38+.62*this.strength
+  this.spin+=dt*(105*power*delta-(8.0*Math.sqrt(power)+.67*Math.abs(this.spin))*this.spin)
+  this.spin=clamp(this.spin,-6.5,6.5)
+  this.angle=wrapTilt(this.angle+this.spin*dt)
+  this.s=Math.sin(this.angle);this.c=Math.cos(this.angle)
+  this.kick+=(tilt.impulse-this.kick)*.24
+  const jerk=clamp((this.rate-prev)*.16,-1,1)
+  const flurry=clamp((Math.abs(this.rate)-2.35)*.23)
+  this.heat=clamp(this.heat*Math.exp(-dt*1.95)+dt*(4.8*this.kick+flurry*1.6))
+  this.ring+=this.rv*dt
+  this.rv+=dt*(-298*this.ring-6.4*this.rv+217*clamp(this.spin,-3,3)+1600*this.drive)+jerk*21
+  this.unrest=Math.abs(this.rv)*.003+Math.abs(delta)+Math.abs(this.spin)*.17+this.kick+Math.abs(this.ring)*.056+this.heat
+  tilt.ax*=.79;tilt.ay*=.79;tilt.impulse*=.84
+  this.balance(init)
+ }
+ balance(init){
+  const {s,c,lo,hi,lip,front,behind}=this
+  const W=160,H=178
+  const span=this.span=Math.abs(c)*W+Math.abs(s)*H
+  const du=2*span/NX
+  const width=2*W*2*H
+  const floor=Math.abs(c)*H+Math.abs(s)*W
+  let press=0,capacity=0
+  for(let i=0;i<NX;i++){
+   const a=(i+.5)*du-span
+   // Slab intersection of (c*u+s*v,-s*u+c*v) with the four welds.
+   const lx=Math.abs(s)>.000001?-a*c/s:0,ly=Math.abs(c)>.000001?a*s/c:0
+   const rx=W/Math.max(.000001,Math.abs(s)),ry=H/Math.max(.000001,Math.abs(c))
+   lo[i]=Math.max(lx-rx,ly-ry)
+   hi[i]=Math.min(lx+rx,ly+ry)
+   capacity+=hi[i]-lo[i]
+   const m=sim.lip[i]
+   press+=sim.capacity[i]
+   const l=i===0?m:sim.lip[i-1],r=i===NX-1?m:sim.lip[i+1]
+   const capillary=-4.2*Math.pow(Math.abs(a/span),14)
+   lip[i]=-.69*m-.155*(l+r)+capillary+.36*Math.sin(.089*a)+.14*Math.sin(.21*a)
+     +this.ring*(.72*Math.sin(2*pi*a/span)+.31*Math.cos(3*pi*a/span))
+  }
+  // Film tension thickens the liquid section, while a local depression
+  // displaces water. Neither rigid rotation nor shaking changes its fill.
+  let low=-floor-120,high=floor+120
+  const fill=clamp((H+67-17*pillow.volume+press/NX)/(2*H),.54,.84)
+  const goal=fill*capacity
+  for(let k=0;k<18;k++){
+   const plane=(low+high)*.5
+   let wet=0
+   for(let i=0;i<NX;i++)wet+=hi[i]-clamp(plane+lip[i],lo[i],hi[i])
+   if(wet>goal)low=plane;else high=plane
+  }
+  this.offset=(low+high)*.5
+  this.area=0;this.goal=fill*width
+  let left=Infinity,right=-Infinity
+  for(let i=0;i<NX;i++){
+   const t=(i+.5)*du-span,next=this.offset+lip[i]
+   if(next>=lo[i]&&next<=hi[i]){left=Math.min(left,t);right=Math.max(right,t)}
+   this.area+=hi[i]-clamp(next,lo[i],hi[i])
+   front[i]=next
+   behind[i]=init?next:behind[i]+.42*(next-behind[i])
+   const lag=clamp(behind[i]-next+this.spin*t*.019,-16,16)
+   sim.surface[4*i]=next;sim.surface[4*i+1]=next+lag
+   sim.surface[4*i+2]=sim.flux[i]+this.spin*.028
+   sim.surface[4*i+3]=next-11
+  }
+  this.area*=width/capacity
+  this.left=Number.isFinite(left)?left:-100;this.right=Number.isFinite(right)?right:100
+ }
+}
+const tide=new Horizon()
+
+;
 function display(canvas,pics){
  const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true,depth:false,stencil:false})
  if(!gl)return null
@@ -9807,7 +10057,7 @@ function display(canvas,pics){
    const u=gl.getUniformLocation(p,n)
    if(u!==null)gl.uniform1i(u,i)
   }
-  for(let n of ['tips','view','centre','scale','turn','grainSize','tint','swelling','shift','charged'])uniforms[n]=gl.getUniformLocation(p,n)
+  for(let n of ['horizon','tips','view','centre','scale','turn','grainSize','tint','swelling','shift','charged'])uniforms[n]=gl.getUniformLocation(p,n)
   return {p,uniforms}
  }
  const caustic=link(src.shape+src.lens,src.light)
@@ -9867,7 +10117,7 @@ function display(canvas,pics){
   gl.texSubImage2D(tex,0,0,0,NX,NY,gl.RGBA,gl.FLOAT,sim.state)
   gl.activeTexture(gl.TEXTURE1)
   gl.texSubImage2D(tex,0,0,0,NX,1,gl.RGBA,gl.FLOAT,sim.surface)
-  gl.useProgram(caustic.p);gl.bindFramebuffer(gl.FRAMEBUFFER,target)
+  gl.useProgram(caustic.p);gl.uniform3f(caustic.uniforms.horizon,tide.s,tide.c,tide.span);gl.bindFramebuffer(gl.FRAMEBUFFER,target)
   gl.viewport(0,0,760,832);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)
   gl.bindVertexArray(VA);gl.drawElements(gl.TRIANGLES,triangles.length,gl.UNSIGNED_SHORT,0)
@@ -9875,6 +10125,7 @@ function display(canvas,pics){
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE4);gl.generateMipmap(tex)
   gl.useProgram(render.p);gl.viewport(0,0,canvas.width,canvas.height)
   const u=render.uniforms
+  gl.uniform3f(u.horizon,tide.s,tide.c,tide.span)
   gl.uniform1f(u.charged,paintActive?1:0)
   gl.uniform2f(u.view,canvas.width,canvas.height)
   gl.uniform2f(u.centre,view.x*view.ratio,view.y*view.ratio)
@@ -9928,8 +10179,8 @@ function fallback(canvas,pics){
    let y=j-216,v=clamp(y*.25+44.5,1,NY-2.001),r=v|0;v-=r
    for(let i=58;i<375;i++){
     let x=i-216,u=clamp(x*.25+39.5,1,NX-2.001),t=u|0,k=r*NX+t;u-=t
-    let line=sim.line[t]*(1-u)+sim.line[t+1]*u
-    let margin=Math.min(158-Math.abs(x),y-line,175-y)
+    const deep=tide.wet(x,y)
+    let margin=Math.min(158-Math.abs(x),deep,175-Math.abs(y))
     if(margin< -1)continue
     const a=sample(nx,k,u,v),b=sample(ny,k,u,v),h=clamp(21+z[k*4],1,40)*smooth(margin*.07)
     let n=1/Math.sqrt(1+a*a+b*b),dx=a*n,dy=b*n
@@ -9939,7 +10190,7 @@ function fallback(canvas,pics){
     const strip=1/(1+((dx+.52)**2*149+(dy-.07)**2*12)**2)
     const shine=window*.45+strip*.41
     const scale=(.75+.25*inner)*(.7+.3*n)*(1+clamp(sample(lc,k,u,v),-.175,.32))
-    const rim=(y-line<.5?-79:y-line<1.79?57:y-line<3.7?-12:0)
+    const rim=(deep<.5?-79:deep<1.79?57:deep<3.7?-12:0)
     for(let m=0;m<3;m++){
      let col=floor[q+m]*scale*(.94+m*.044)
      src[p+m]=col+(255-col)*shine+rim+4
@@ -9966,11 +10217,11 @@ function fallback(canvas,pics){
   source.fillStyle='#421e1019';source.fillRect(-169,-200,338,400)
   source.drawImage(panel,-216,-216)
   source.beginPath()
-  for(let i=0;i<NX;i++)source.lineTo(i*4-158,sim.line[i]-4)
+  source.save();source.beginPath();source.rect(-158,-175,316,350);source.clip()
+  tide.clipPath(source)
   source.strokeStyle='#fff8ea90';source.lineWidth=3.2;source.stroke()
-  source.lineTo(157,172);source.lineTo(-157,172);source.closePath()
   source.fillStyle='rgba(154,200,45,'+(.083+.17*tint)+')';source.fill()
-  source.drawImage(layer,-176,-192,352,384)
+  source.restore();source.drawImage(layer,-176,-192,352,384)
   source.globalAlpha=1-v*.31;source.drawImage(pics.film,-216,-216,432,432)
   source.restore()
   let rgba=source.getImageData(0,0,K,K).data
@@ -10074,7 +10325,8 @@ class Cushion{
   let loss=0
   const first=.51*(1-clamp(q))
   for(let i=0;i<MN;i++){
-   let crown=base[i]*(1-first)+shoulder[i]*first*this.upper
+   let y=(Math.floor(i/MW)-40)/36
+   let crown=base[i]*(1-first*.48*clamp((i%MW/34-1)*tide.s+y*tide.c,-1,1))
    let x=i%MW/34-1
    let free=72*q*crown*(1+.444*this.skew*x)
    let dent=free*press[i]*(.79-.16*q)
@@ -10142,8 +10394,11 @@ function resetNectar(){
 function outlet(f,a){
  // A pressed fruit vents at the far side of the finger. Along a seam the
  // skin has more room to split inward. Avoid firing directly into the seal.
- const x=.95*Math.cos(a)-clamp((Math.abs(f.x)-69)/45)*Math.sign(f.x)*1.1
- const y=.61*Math.sin(a)-.86-.42*clamp((f.y-65)/62)+1.7*clamp((lineAt(f.x)+44-f.y)/32)
+ const reach=smooth((55-tide.wet(f.x,f.y))/46)
+ const wallX=clamp((Math.abs(f.x)-78)/42)*Math.sign(f.x)
+ const wallY=clamp((Math.abs(f.y)-94)/45)*Math.sign(f.y)
+ const x=.89*Math.cos(a)-wallX+(.97*reach-.56)*tide.gx
+ const y=.75*Math.sin(a)-wallY+(.97*reach-.56)*tide.gy
  return Math.atan2(y,x)
 }
 function releaseJuice(f,again){
@@ -10203,8 +10458,8 @@ function juiceStep(dt){
   // initial impulse a denser, sugary concentration slowly sinks.
   const curl=59*e*Math.exp(-1.49*t)*(b.turn+.53*Math.sin(b.seed+t*6))
   const drag=1-Math.exp(-(5.82+1.08*Math.sin(b.seed)+2*e)*dt)
-  const vx=v.x*.83-Math.sin(b.a)*curl+7*e*Math.sin(.083*b.y+t*5)
-  const vy=v.y*.86+Math.cos(b.a)*curl+e*(13+7*Math.cos(.087*b.x+t*3))
+  const vx=13*tide.gx*e+v.x*.83-Math.sin(b.a)*curl+7*e*Math.sin(.083*b.y+t*5)
+  const vy=v.y*.86+Math.cos(b.a)*curl+e*(13*tide.gy+7*Math.cos(.087*b.x+t*3))
   b.vx+=(vx-b.vx)*drag;b.vy+=(vy-b.vy)*drag
   // A pressed thumb expels the bolus sideways, and can smear it on a swipe.
   for(const h of sim.fingers.values())if(!h.top&&t>.072){
@@ -10217,12 +10472,8 @@ function juiceStep(dt){
   }
   b.x+=b.vx*dt;b.y+=b.vy*dt
   if(Math.abs(b.x)>153){b.x=clamp(b.x,-153,153);b.vx*=-.24}
-  const top=lineAt(b.x)+4
-  if(b.y<top){
-   b.y=top
-   b.vx+=b.turn*.42*Math.max(0,-b.vy);b.vy=Math.abs(b.vy)*.25
-  }
-  if(b.y>171){b.y=171;b.vy=-Math.abs(b.vy)*.24}
+  if(Math.abs(b.y)>171)b.vy*=-.24
+  tide.carry(b,153)
   juice[n++]=b
  }
  juice.length=n;tint=clamp(blended/9.1)
@@ -10266,21 +10517,20 @@ const sim=new Pouch(),fruits=[],chips=[],juice=[],contacts=new Map()
 const gravity=()=>-.042+sim.bank
 let popped=0,cracked=0,tint=0,age=0,activeUntil=0,lastFizz=-3,lastSplash=-3
 const activate=t=>{activeUntil=Math.max(activeUntil,sim.time+t)}
-function lineAt(x){
- const u=clamp(x*.25+39.5,0,NX-1.00001),i=u|0
- return sim.line[i]+(sim.line[i+1]-sim.line[i])*(u-i)
-}
+
 const flow={x:0,y:0}
 function drift(x,y){
  const u=clamp(x*.25+39.5,0,NX-1.00001),v=clamp(y*.25+44.5,0,NY-1.00001)
  let i=u|0,j=v|0,k=j*NX+i,dx=u-i,dy=v-j
  const a=(1-dx)*(1-dy),b=dx*(1-dy),c=(1-dx)*dy,d=dx*dy
  const {u:U,v:V,flux,line,back}=sim
- const scale=Math.exp(-Math.max(0,y-line[i])*.006)
- const sx=(flux[i]+(flux[i+1]-flux[i])*dx)*845*scale
- const sy=(line[i]-back[i])*24*scale
- flow.x=clamp(sx+440*(a*U[k]+b*U[k+1]+c*U[k+NX]+d*U[k+NX+1]),-335,335)
- flow.y=clamp(sy+430*(a*V[k]+b*V[k+1]+c*V[k+NX]+d*V[k+NX+1]),-318,318)
+ const pos=tide.u(x,y),dep=tide.v(x,y),m=tide.bin(pos),ix=m|0
+ const scale=Math.exp(-Math.max(0,dep-tide.line(pos))*.006)
+ const sx=(flux[ix]+(flux[ix+1]-flux[ix])*(m-ix))*823*scale
+ const sy=(tide.front[ix]-tide.behind[ix])*27*scale
+ const speed=tide.spin*(.23+.33*scale)
+ flow.x=clamp(sx*tide.c+sy*tide.s+y*speed+440*(a*U[k]+b*U[k+1]+c*U[k+NX]+d*U[k+NX+1]),-366,366)
+ flow.y=clamp(-sx*tide.s+sy*tide.c-x*speed+430*(a*V[k]+b*V[k+1]+c*V[k+NX]+d*V[k+NX+1]),-366,366)
  return flow
 }
 function radius(f){return f.r*(1-.33*f.crush)}
@@ -10301,7 +10551,7 @@ function fresh(){
   fruits.push(f)
  }
  resolveContacts()
- resetNectar();hint='按住一颗青提'
+ tide.reset();tide.balance(true);resetNectar();hint='按住一颗青提'
 }
 function fracture(f,x,y){
  f.crack=true;cracked++;f.vs=.063
@@ -10338,7 +10588,7 @@ function split(f,dx,dy){
    path:pathOf([[s,.31*s],[s*.42,-.58*s],[-.42*s,-.83*s],[-.69*s,.15*s],[-s*.32,s*.58]])})
  }
  // A short pressure impulse transfers momentum to neighbouring columns.
- const center=(f.x+158)*.25
+ const center=tide.bin(tide.u(f.x,f.y))
  for(let i=0;i<NX-1;i++){
   const q=(i-center)*.118
   sim.flux[i]+=q*Math.exp(-q*q)*.104
@@ -10374,7 +10624,7 @@ function intersect(h,x,y){
  h.x=x;h.y=y
 }
 function resolveContacts(){
- for(let it=0;it<4;it++)for(let i=0;i<fruits.length;i++){
+ for(let it=0;it<6;it++)for(let i=0;i<fruits.length;i++){
   let a=fruits[i],r=radius(a)
   for(let j=i+1;j<fruits.length;j++){
    const b=fruits[j],x=b.x-a.x,y=b.y-a.y,d=hyp(x,y)||.01
@@ -10393,17 +10643,18 @@ function resolveContacts(){
  }
 }
 function fruitStep(dt){
- const downX=Math.sin(gravity()),downY=Math.cos(gravity())
+ const downX=tide.gx,downY=tide.gy
 
  for(const f of fruits){
-  let flow=drift(f.x,f.y),immersed=smooth((f.y-lineAt(f.x)+f.r)/(2*f.r))
-  let grip=.042+.039*f.crush
+  let flow=drift(f.x,f.y),immersed=smooth((tide.wet(f.x,f.y)+f.r)/(2*f.r))
+  let grip=.033+.039*f.crush
   // Tilt leaves the dense fruit rolling along the lower seam. A plume
   // temporarily lightens freshly split skins, then their load settles.
   let lift=f.broken?104*Math.exp(-Math.max(0,sim.time-f.time)*2.1):0
-  let g=immersed*(34+10*f.crush-lift)+(1-immersed)*680
-  f.vx+=grip*(flow.x-f.vx)+dt*(g+151*immersed)*downX
-  f.vy+=grip*(flow.y-f.vy)+dt*g*downY
+  const load=tilt.on||Math.abs(tide.roll)>.045?325:163
+  let g=(immersed*(load*(1-.32*f.crush)-lift*3.5)+(1-immersed)*1300)*tide.strength
+  f.vx+=grip*(flow.x-f.vx)+dt*(g*downX+tilt.ax*565)
+  f.vy+=grip*(flow.y-f.vy)+dt*(g*downY+tilt.ay*565)
   f.pressure=0
   for(const [id,h] of contacts){
    if(h.top)continue
@@ -10421,17 +10672,17 @@ function fruitStep(dt){
   f.pressure=clamp(f.pressure)
   f.vs=.6*f.vs+.26*(.198*(1-.27*pillow.volume)*f.pressure-f.strain);f.strain=clamp(f.strain+f.vs,-.08,.36)
   if(f.broken)f.crush+=.226*(1-f.crush)
-  const drag=1-.048*immersed
+  const drag=1-.018*immersed
   f.vx=clamp(f.vx*drag,-218,218);f.vy=clamp(f.vy*drag,-207,207)
-  f.va=.85*f.va+.15*(.017*f.vx+flow.x*.0048)
+  f.va=.83*f.va+.17*(.021*(f.vx*downY-f.vy*downX)+.002*flow.x)
   f.x+=f.vx*dt;f.y+=f.vy*dt;f.a+=f.va*dt
 
  }
  resolveContacts()
  for(let b of chips){
   const v=drift(b.x,b.y)
-  b.vx+=.108*(v.x-b.vx);b.vy+=.108*(v.y-b.vy)+.74
-  b.x=clamp(b.x+b.vx*dt,-154,154);b.y=clamp(b.y+b.vy*dt,lineAt(b.x)+2,170)
+  b.vx+=.108*(v.x-b.vx)+.74*downX;b.vy+=.108*(v.y-b.vy)+.74*downY
+  b.x+=b.vx*dt;b.y+=b.vy*dt;tide.carry(b,154)
   b.a+=b.va*dt;b.va*=.94
  }
  juiceStep(dt)
@@ -10465,7 +10716,7 @@ function nucleus(f,t,ambient=false){
  if(gas.length>=986)return false
  let d=t.offset*radius(f),angle=t.a+f.a
  let x=f.x+Math.cos(angle)*d,y=f.y+Math.sin(angle)*d
- if(y<=lineAt(x)+2)return false
+ if(tide.wet(x,y)<=2)return false
  const size=t.size??1
  let big=rand(),r=ambient?between(.69,1.46):(.62+2.44*big**2.53)*size
  const cling=ambient?between(.15,.46):between(.027,.154)*(.58+.42*r)
@@ -10474,15 +10725,15 @@ function nucleus(f,t,ambient=false){
 function cueRush(f,repeat){
  const t=sim.time,rapid=t-lastRush<.95
  lastRush=t;after=t+between(2.35,2.83)
- if(f.y+f.r>lineAt(f.x))soundFizz(repeat?.235:(rapid?.27:.388),repeat)
+ if(tide.wet(f.x,f.y)+f.r>0)soundFizz(repeat?.235:(rapid?.27:.388),repeat)
 }
 function nucleate(f){
- f.gas=1;f.reserve=1;f.pulsed=false;f.delay=sim.time;f.boost=0
+ f.gas=1;f.reserve=1-(f.spent||0);const share=f.reserve/10;f.pulsed=false;f.delay=sim.time;f.boost=0
  // Some sites run out sooner than others. Persistent pockets lie in
  // rough exposed pulp. All rotate and translate with the grape skin.
  for(let i=0;i<10;i++){
   const life=i<3?between(4.9,7.6):i<6?between(8.7,10.2):between(10.3,11.7)
-  let t={f,a:f.cut+between(-1.27,1.27),offset:between(.25,1),portion:.1,jet:between(59,186),wait:rand()*.052,life,
+  let t={f,a:f.cut+between(-1.27,1.27),offset:between(.25,1),portion:share,jet:between(59,186),wait:rand()*.052,life,
     phase:rand()*tau,frequency:between(.76,1.36),start:sim.time,rate:between(.81,1.21),surge:between(1.13,1.53)}
   vents.push(t)
   for(let j=0;j<6;j++){
@@ -10573,7 +10824,7 @@ function chain(dt){
    }else{
     // Keep a site submerged before releasing more dissolved gas.
     v.wait=between(.045,.105)
-    if(since>v.life+2&&gas.length<920&&f.y<=lineAt(f.x)+f.r){
+    if(since>v.life+2&&gas.length<920&&tide.wet(f.x,f.y)<=f.r){
      const m=v.portion;v.portion=0;f.reserve-=m;pillow.receive({mass:m})
     }
    }
@@ -10589,7 +10840,7 @@ function chain(dt){
 }
 function restingSoda(){
  for(let i=0;i<36;i++){
-  let x=between(-144,144),y=between(lineAt(x)+5,166)
+  let x=between(-144,144),y=between(tide.line(x)+10,166)
   const r=between(.53,1.16)
   gas.push({f:null,x,y,phase:rand()*tau,age:1,r,end:r,cling:0,free:.05,jet:0,ambient:true,vx:0,vy:-33})
  }
@@ -10639,14 +10890,35 @@ function spread(){
   let x=b.x-a.x,y=b.row-a.row,r=a.r+b.r
   if(x>r||x*x+y*y>r*r)continue
   let expand=(Math.sqrt(r*r-y*y)-x)*.31
-  a.x=Math.max(-155,a.x-expand);b.x=Math.min(155,b.x+expand)
+  a.x=Math.max(tide.left,a.x-expand);b.x=Math.min(tide.right,b.x+expand)
   if(expand>.3)b.row=Math.min(6,b.row+expand*.47)
  }
 }
 
+// A shake detaches tiny pinned nuclei from intact fruit. Their mass comes
+// out of that grape's initial charge and can never be released twice.
+function react(dt){
+ if(tide.heat<.042)return
+ const energy=smooth((tide.heat-.036)/.74)
+ tide.pulse+=dt*(20+228*energy)
+ while(tide.pulse>=1){
+  tide.pulse--
+  const f=one(fruits)
+  if(f.broken||gas.length>815)continue
+  const left=Math.max(0,.44-(f.spent||0))
+  if(!left)continue
+  const mass=Math.min(left,.0018+.0014*energy)
+  if(nucleus(f,{a:rand()*tau,offset:between(.64,1.04),jet:between(22,103),mass,size:between(.63,1)}))f.spent=(f.spent||0)+mass
+ }
+ if(tide.heat>.25 && sim.time>tide.next){
+  for(const f of fruits)if(f.broken)stir(f,true)
+  tide.next=sim.time+1.32
+  if(sim.time-lastRush>1.35&&gas.length>48)soundFizz(.14,true)
+ }
+}
 function bubbles(dt){
- const t=sim.time,G=gravity(),gx=-Math.sin(G),gy=-Math.cos(G)
- chain(dt)
+ const t=sim.time,gx=-tide.gx,gy=-tide.gy
+ chain(dt);react(dt)
  // A few quiet chains remain visible in an undisturbed drink. Shaking
  // releases extra pinned beads without cracking untouched grapes.
  if(sim.time<activeUntil-2.5&&rand()<dt*saturation*(4.2+clamp(sim.agitation*9)*74)){
@@ -10661,7 +10933,7 @@ function bubbles(dt){
    const f=b.f,a=b.a+f.a,r=radius(f)*b.offset
    b.x=f.x+r*Math.cos(a);b.y=f.y+r*Math.sin(a)
    b.r=b.end*Math.sqrt(clamp(.05+b.age/b.cling))
-   if(b.y<lineAt(b.x)){pillow.receive(b);continue}
+   if(tide.wet(b.x,b.y)<0){pillow.receive(b);continue}
    if(b.age<b.cling){gas[live++]=b;continue}
    b.vx=f.vx+Math.cos(a)*b.jet;b.vy=f.vy+Math.sin(a)*b.jet
    b.f=null;detached++
@@ -10695,10 +10967,10 @@ function bubbles(dt){
    }
   }
   b.x=clamp(b.x+dt*b.vx,-156+b.r,156-b.r)
-  b.y=Math.min(174-b.r,b.y+dt*b.vy)
-  if(b.y-lineAt(b.x)<=.82*b.r){
+  b.y=clamp(b.y+dt*b.vy,-174+b.r,174-b.r)
+  if(tide.wet(b.x,b.y)<=.82*b.r || b.free>6.4){
    arrivals++
-   if(caps.length<370)caps.push({x:b.x,mass:b.mass,r:b.r,row:rand()**3*3.1,age:0,life:between(.27,1.09)*(1.26-.16*b.r)})
+   if(caps.length<370)caps.push({x:tide.u(b.x,b.y),mass:b.mass,r:b.r,row:rand()**3*3.1,age:0,life:between(.27,1.09)*(1.26-.16*b.r)})
    else pillow.receive(b)
    continue
   }
@@ -10710,8 +10982,8 @@ function bubbles(dt){
  for(const b of caps){
   b.age+=dt
   if(b.age>=b.life){pillow.receive(b);continue}
-  const i=clamp(Math.round(.25*b.x+39.5),0,NX-1)
-  b.x=clamp(b.x+dt*(sim.flux[i]*630+gx*22),-156,156)
+  const i=Math.round(tide.bin(b.x))
+  b.x=clamp(b.x+dt*(sim.flux[i]*630+18*(gx*tide.c-gy*tide.s)-tide.spin*tide.offset*.51),tide.left,tide.right)
   caps[live++]=b
  }
  caps.length=live;spread()
@@ -10796,7 +11068,7 @@ function contents(){
   const sin=Math.sin(f.a),cos=Math.cos(f.a)
   for(const p of f.spots){
    let x=f.x+cos*w*p.x-sin*h*p.y,y=f.y+sin*w*p.x+cos*h*p.y
-   if(y>lineAt(x)+p.r)bead(x,y,p.r*(1-.48*f.crush))
+   if(tide.wet(x,y)>p.r)bead(x,y,p.r*(1-.48*f.crush))
   }
  }
  juiceLayer(c)
@@ -10809,7 +11081,8 @@ function contents(){
  for(const b of gas)bead(b.x,b.y,b.r)
  for(const b of caps){
   const r=b.r*(1-.73*smooth((b.age/b.life-.76)*4.2))
-  bead(b.x,lineAt(b.x)+r*.93+b.row,r)
+  const z=tide.line(b.x)+r*.93+b.row
+  bead(b.x*tide.c+z*tide.s,z*tide.c-b.x*tide.s,r)
  }
  c.restore()
 }
@@ -10835,13 +11108,12 @@ function juiceLayer(ctx){
   }
   creamCtx.putImageData(creamImg,0,0)
   ctx.save();ctx.beginPath()
-  for(let i=0;i<NX;i++)ctx.lineTo(4*i-158,sim.line[i])
-  ctx.lineTo(158,174);ctx.lineTo(-158,174);ctx.closePath();ctx.clip()
+  tide.clipPath(ctx);ctx.clip()
   ctx.drawImage(cream,-176,-192);ctx.restore()
  }
  // Thin pieces of transparent pulp rotate and stretch with the outflow.
  for(let b of juice){
-  if(b.seed>1.97||b.y<lineAt(b.x)+4||b.clarity<.48)continue
+  if(b.seed>1.97||tide.wet(b.x,b.y)<4||b.clarity<.48)continue
   const k=b.clarity*clamp(1.55-b.age)
   const a=Math.atan2(b.vy,b.vx),r=b.r*(.18+.13*b.seed)*k
   oval(ctx,b.x,b.y,r,.35*r,'#b3c75282',a)
@@ -10889,6 +11161,7 @@ function start(id,x,y){
  sim.down(id,p.x,p.y,1)
  const a=sim.fingers.get(id)
  if(!a)return
+ if(a.top&&(tide.wet(p.x,p.y)>0||fruits.some(f=>hyp(f.x-p.x,f.y-p.y)<radius(f)*1.14)))a.top=false
  const h={x:p.x,y:p.y,startX:x,startY:y,angle:view.angle,s:view.s,top:a.top,length:0,seen:new Set()}
  contacts.set(id,h)
  if(!h.top)intersect(h,p.x,p.y)
@@ -10908,12 +11181,12 @@ function move(id,x,y){
 function end(id){sim.up(id);contacts.delete(id);activate(5);dirty=true}
 function stop(){for(let id of contacts.keys())end(id)}
 function step(dt){
- sim.advance(dt)
+ sim.advance(dt);tide.advance(dt)
  fruitStep(dt);bubbles(dt);pillow.step(dt,sim)
- if(sim.agitation>.044&&sim.time>lastSplash+.30&&sim.idle<.58){
+ if((sim.agitation>.044&&sim.idle<.58||Math.abs(tide.spin)>1.55||tide.kick>.32)&&sim.time>lastSplash+.58){
   lastSplash=sim.time
-  const level=clamp((sim.agitation-.043)*6)
-  play('wave'+(1+Math.floor(rand()*5)),(.128+level*.36)*(sim.time-lastFizz<.86?.51:1),.89+.21*level,.19)
+  const level=clamp((sim.agitation-.043)*6+.16*Math.abs(tide.spin))
+  play('wave'+(1+Math.floor(rand()*5)),(.109+level*.204)*(sim.time-lastFizz<.86?.51:1),.89+.21*level,.19)
  }
 }
 function run(dt){
@@ -10924,9 +11197,9 @@ function run(dt){
 return {
  begin(){painted=false},painted(){return painted},
  mount(v){setup();resize(v);reset()},resize,reset,draw,run,start,move,end,stop,
- park(){stop()},
- get busy(){return !!(dirty||contacts.size||sim.fingers.size||sim.time<activeUntil||pillow.motion>.04||juice.length||streams.length||vents.length||gas.length||caps.length||sim.idle<7&&sim.agitation>.001)},
- get hint(){return hint}
+ park(){stop();tilt.stop()},tilt,
+ get busy(){return !!(dirty||tide.unrest>.002||Math.abs(tilt.strength-tide.strength)>.01||Math.abs(wrapTilt(tilt.target-tide.roll))>.002||contacts.size||sim.fingers.size||sim.time<activeUntil||pillow.motion>.04||juice.length||streams.length||vents.length||gas.length||caps.length||sim.idle<7&&sim.agitation>.001)},
+ get hint(){return tilt.note&&sim.time<tilt.until?tilt.note:hint}
 }
 
 }]
@@ -10939,7 +11212,7 @@ function createRoom(host){
   ['焦糖爆浆雪糕','#883812','#ec8a1b','轻点巧克力，顺着裂缝往里捏。','继续按住，挤出焦糖流心。','试着拽木棒，再把焦糖揉回去。'],
   ['杏仁脆皮雪糕','#17493f','#e77124','先在巧克力上捏出一道裂纹。','沿裂缝往里捏，等巧克力裂开。','按住挤出杏仁奶浆，把脆片揉进去。'],
   ['蟹黄汤包','#933718','#e48726','轻轻按一下，松手让包子弹回来。','双指往里捏，或按住直到破皮。','松手停一下，再挤出一股汤。'],
-  ['青提汽水','#295634','#8cb72f','轻点裂壳，按住捏破青提。','再按一下裂口，挤出剩下的果汁。','划过一排，再左右晃晃袋口。']
+  ['青提汽水','#295634','#8cb72f','轻点裂壳，按住捏破青提。','点「重力」后倾斜手机，轻晃冒泡。','也能左右拖动「重力」模拟翻转。']
  ]
  const {stage,surface,factories,assets,bank}=host
  const g=stage.getContext('2d'), shelf=[], regions=[], tracks=new Map()
@@ -11062,6 +11335,20 @@ function createRoom(host){
   g.restore()
   roundButton('help','玩法',r-36*u,top,u,ink);roundButton('audio',quiet?'开启声音':'关闭声音',r-82*u,top,u,ink)
   if(host.photo)roundButton('photo','保存照片',r-128*u,top,u,ink)
+  if(index===6){
+   const sensor=game.tilt,on=sensor.on,pos=r-186*u,fg=on?paper:ink
+   rect(pos,top+2*u,72*u,38*u,19*u,'#44210c36')
+   rect(pos,top,72*u,38*u,19*u,on?ink:paper)
+   g.save();g.translate(pos-18*u,top);g.scale(u,u)
+   g.lineWidth=1.4;g.strokeStyle=fg
+   g.beginPath();g.arc(0,0,9.4,0,Math.PI*2);g.stroke()
+   g.rotate(-(on?sensor.target:-.47))
+   g.beginPath();g.moveTo(-5.9,0);g.lineTo(5.9,0);g.stroke()
+   g.fillStyle=fg;g.beginPath();g.arc(0,4.45,2.39,0,Math.PI*2);g.fill()
+   g.restore()
+   text('重力',pos+11*u,top+.45*u,14*u,fg)
+   target('gravity',on?'关闭重力':'开启重力',pos,top,74*u,44*u)
+  }
   if(game.hint)text(game.hint,cx,base-46*u,14.5*u,'#4d3325',true,316*u)
   pill('select','换口味',cx-76*u,base,135*u,46*u,u,ink,false)
   pill('reset',index===6?'再来一袋':index===5?'再捏一只':index===2?'再捏一颗':index>=3?'再捏一支':'再来一份',cx+73*u,base,142*u,46*u,u,ink,true)
@@ -11102,6 +11389,7 @@ function createRoom(host){
   stop()
   if(index===6 && (id==="reset"||id==="select"||id==="help"||id.startsWith("item"))) stopSoda()
   if(id==='reset'){game.reset();play('film2',.18,1)}
+  if(id==='gravity'&&index===6){game.tilt.toggle(host.wakeFrame);refresh=true}
   if(id==='audio'){quiet=!quiet;host.mute(quiet);if(!quiet)play('tick',.33,1.18)}
   if(id==='select'||id==='help'){page=id;play('tick',.15,1.21)}
   if(id==='close')page=''
@@ -11118,12 +11406,18 @@ function createRoom(host){
   if(phase==='down'){
    if(tracks.has(id))return
    let hit=at(x,y),btn=hit?hit.id:page?'dismiss':''
-   tracks.set(id,{btn,x,y})
+   tracks.set(id,{btn,x,y,angle:btn==='gravity'?game.tilt.target:0})
    if(!btn)game.start(id,x,y)
    return
   }
   const p=tracks.get(id);if(!p)return
-  if(phase==='move'){if(!p.btn)game.move(id,x,y);return}
+  if(phase==='move'){
+   if(p.btn==='gravity'&&index===6&&(p.drag||Math.abs(x-p.x)>5*v.u)){
+    p.drag=true;game.tilt.manual(p.angle+(x-p.x)*Math.PI/(132*v.u));refresh=true
+   }
+   if(!p.btn)game.move(id,x,y);return
+  }
+  if(p.drag){tracks.delete(id);return}
   tracks.delete(id)
   if(!p.btn){
    if(index===6&&phase==='up')game.move(id,x,y)
@@ -11145,7 +11439,8 @@ function createRoom(host){
   refresh=false
   return !page&&game.busy
  }
- return {choose,resize,stop,pointer,render,perform,refresh:()=>{refresh=true},get menu(){return page},get current(){return index}}
+ return {choose,resize,stop,pointer,render,perform,
+ get sensor(){return index===6?game?.tilt:null},refresh:()=>{refresh=true},get menu(){return page},get current(){return index}}
 }
 
 const stage=document.getElementById('squish'),tip=document.getElementById('message'),keys=document.getElementById('keys')
@@ -11403,7 +11698,7 @@ stage.onlostpointercapture=e=>tap('cancel',e)
 stage.oncontextmenu=e=>e.preventDefault()
 window.addEventListener('resize',size)
 window.addEventListener('blur',clear)
-function pauseSound(){stopSoda();
+function pauseSound(){if(room?.sensor?.on)room.sensor.stop();stopSoda();
  discardCue()
  if(audio?.state==='running')audio.suspend().catch(()=>{})
 }
@@ -11453,7 +11748,7 @@ function show(i,done){
 async function openRoom(){
  const selected=route.indexOf(location.hash.slice(1)),entry=selected<0?6:selected
  await load(entry)
- room=createRoom({stage,surface,assets,bank:maps.map(a=>a.sfx),factories,quiet:saved,sound,mute,regions,show,cancelLoad,notice:()=>msg,
+ room=createRoom({stage,surface,assets,bank:maps.map(a=>a.sfx),factories,wakeFrame:start,quiet:saved,sound,mute,regions,show,cancelLoad,notice:()=>msg,
   buzz(ms){if(navigator.vibrate&&matchMedia('(pointer:coarse)').matches)navigator.vibrate(ms)},
   photo(name){let link=document.createElement('a');link.href=stage.toDataURL('image/png');link.download='SQUISH-'+name+'.png';link.click()},
   changed(name){

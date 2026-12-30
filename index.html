@@ -4,14 +4,14 @@
 <meta name="theme-color" content="#edcea5"><title>SQUISH · 脆皮捏捏</title>
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="捏破青提，看果浆在汽水里散开。七种口味，挑一个捏捏。">
+<meta name="description" content="倾斜手机，让青提在汽水里滚动。捏破一颗，看气泡浮上来。">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://zenglezuishuai-bit.github.io/squish-mochi/preview.jpg?v=muscat-b01e88186">
+<meta property="og:image" content="https://zenglezuishuai-bit.github.io/squish-mochi/preview.jpg?v=gravity-48c369bec">
 <meta property="og:image:alt" content="透明袋里的青提汽水">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="1200">
 <meta property="og:title" content="SQUISH · 脆皮捏捏">
-<meta property="og:description" content="捏破一颗青提，看汽水冒泡。还有六种口味等你试。">
+<meta property="og:description" content="点「重力」，轻晃手机，让青提汽水冒泡。还有六种口味等你试。">
 <link rel="icon" href="./food/grape_grape0.webp" type="image/webp">
 <link rel="preload" href="./food/mochi_film.webp" as="image">
 <link rel="preload" href="./food/mochi_table.webp" as="image">
@@ -31,9 +31,10 @@ body{overscroll-behavior:none}
 body:not(.ready) #message:before{display:block;content:"";background:url(./food/grape_grape0.webp) center center/contain no-repeat;height:96px}
 #message[data-failed]{font:600 16px/1.5 sans-serif;pointer-events:auto;cursor:pointer;letter-spacing:0}
 #keys button{pointer-events:auto;touch-action:manipulation}
+#keys button[data-key="gravity"]{pointer-events:none;touch-action:none}
 @media (pointer:fine){#keys button:hover{background:#fff2}}
 </style></head><body>
 <canvas id="squish" tabindex="0" aria-label="SQUISH · 脆皮捏捏"></canvas><div id="safe"></div><p id="message" aria-live="polite">SQUISH</p><nav id="keys"></nav>
 <script>function tryAgain(){const n=document.getElementById('message');n.textContent='没加载好，点这里重试';n.dataset.failed='1';n.onclick=()=>location.reload()}</script>
-<script defer src="./squish.js?v=muscat-b01e88186" onerror="tryAgain()"></script>
+<script defer src="./squish.js?v=gravity-48c369bec" onerror="tryAgain()"></script>
 </body></html>
